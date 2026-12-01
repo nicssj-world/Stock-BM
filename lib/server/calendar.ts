@@ -745,11 +745,18 @@ export async function syncGoogleHolidays(actor: BmActor | null) {
     throw new HttpError(502, `ซิงค์วันหยุดไม่สำเร็จ: ${message}`)
   }
 
-  const { data: existingRows, error } = await admin.from('bm_calendar_holidays').select('source_uid').eq('source', 'google')
+  const { data: existingRows, error } = await admin
+    .from('bm_calendar_holidays')
+    .select('source_uid,holiday_date,name,is_observance')
+    .eq('source', 'google')
   fail(error)
-  const existing = new Set(((existingRows ?? []) as RecordRow[]).map((row) => asString(row.source_uid)))
+  const existing = new Map(((existingRows ?? []) as RecordRow[]).map((row) => [asString(row.source_uid), row]))
   const fresh = parsed.filter((holiday) => !existing.has(holiday.uid))
-  const known = parsed.filter((holiday) => existing.has(holiday.uid))
+  // Only rows Google actually changed are written; the rest stay as they are.
+  const changed = parsed.filter((holiday) => {
+    const row = existing.get(holiday.uid)
+    return row && (asString(row.holiday_date) !== holiday.date || asString(row.name) !== holiday.name || (row.is_observance === true) !== holiday.isObservance)
+  })
   const now = new Date().toISOString()
 
   if (fresh.length) {
@@ -766,15 +773,17 @@ export async function syncGoogleHolidays(actor: BmActor | null) {
     )
     fail(insertError)
   }
-  for (const holiday of known) {
-    const { error: updateError } = await admin
-      .from('bm_calendar_holidays')
-      .update({ holiday_date: holiday.date, name: holiday.name, is_observance: holiday.isObservance, updated_at: now })
-      .eq('source_uid', holiday.uid)
-    fail(updateError)
-  }
+  const updates = await Promise.all(
+    changed.map((holiday) =>
+      admin
+        .from('bm_calendar_holidays')
+        .update({ holiday_date: holiday.date, name: holiday.name, is_observance: holiday.isObservance, updated_at: now })
+        .eq('source_uid', holiday.uid),
+    ),
+  )
+  for (const { error: updateError } of updates) fail(updateError)
   await admin.from('bm_calendar_settings').update({ holidays_synced_at: now, holidays_sync_error: null, updated_at: now }).eq('id', true)
-  const detail = { added: fresh.length, refreshed: known.length }
+  const detail = { added: fresh.length, refreshed: changed.length }
   if (actor) await writeAudit(actor, 'calendar.holiday_sync', 'calendar-holiday', undefined, detail)
   else await writeSystemAudit('calendar.holiday_sync', 'calendar-holiday', undefined, detail)
   return detail

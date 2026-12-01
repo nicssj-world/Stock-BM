@@ -875,7 +875,7 @@ function HolidayPanel({ syncedAt, syncError, onChanged }: { syncedAt: string | n
           <span aria-hidden="true" className="grid size-8 flex-none place-items-center rounded-lg border border-[#d6e2e3] bg-white font-bold text-[#4285f4]">G</span>
           <span className="grid min-w-0 flex-1">
             <b className="text-sm">วันหยุดในไทย · Google Calendar</b>
-            <small className="text-xs text-[#6a838c]">ซิงค์อัตโนมัติทุกวันตี 3 · ล่าสุด {lastSync ? formatThaiDateTime(lastSync) : 'ยังไม่เคย'}</small>
+            <small className="text-xs text-[#6a838c]">ซิงค์อัตโนมัติทุกวันจันทร์ตี 3 · ล่าสุด {lastSync ? formatThaiDateTime(lastSync) : 'ยังไม่เคย'}</small>
             {syncError && !notice ? <small className="text-xs text-[#af3541]">ครั้งก่อนไม่สำเร็จ: {syncError}</small> : null}
           </span>
           <Button
