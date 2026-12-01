@@ -82,6 +82,9 @@ export interface CalendarWorkspace {
   holidaysSyncError: string | null
 }
 
+/** The part of a workspace that changes when paging through one calendar. */
+export type CalendarRange = Pick<CalendarWorkspace, 'from' | 'to' | 'calendarId' | 'today' | 'events' | 'holidays'>
+
 export interface CalendarHistoryEntry {
   at: string
   actorName: string

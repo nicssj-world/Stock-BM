@@ -31,6 +31,7 @@ import {
   type CalendarHistoryEntry,
   type CalendarHoliday,
   type CalendarKind,
+  type CalendarRange,
   type CalendarTodaySummary,
   type CalendarType,
   type CalendarUser,
@@ -193,25 +194,31 @@ async function requireCalendar(id: string) {
   return mapCalendar(data as RecordRow, true)
 }
 
-async function loadTypes(calendarId?: string, forButtons = false): Promise<CalendarType[]> {
+async function loadTypes(calendarId?: string, forButtons = false, withUsage = true): Promise<CalendarType[]> {
   const admin = getAdminClient()
   let typeQuery = admin.from('bm_calendar_types').select('*')
   if (forButtons) typeQuery = typeQuery.order('button_sort_order', { ascending: true, nullsFirst: false })
   typeQuery = typeQuery.order('sort_order').order('name').order('id')
-  let usageQuery = admin.from('bm_calendar_events').select('type_id')
-  if (calendarId) {
-    typeQuery = typeQuery.eq('calendar_id', calendarId)
-    usageQuery = usageQuery.eq('calendar_id', calendarId)
-  }
-  const [{ data, error }, { data: usageRows, error: usageError }] = await Promise.all([typeQuery, usageQuery])
+  if (calendarId) typeQuery = typeQuery.eq('calendar_id', calendarId)
+  const { data, error } = await typeQuery
   fail(error)
-  fail(usageError)
+  const rows = (data ?? []) as RecordRow[]
   const usage = new Map<string, number>()
-  for (const row of (usageRows ?? []) as RecordRow[]) usage.set(asString(row.type_id), (usage.get(asString(row.type_id)) ?? 0) + 1)
-  return ((data ?? []) as RecordRow[]).map((row) => mapType(row, usage))
+  // Counted in the database per type: fetching the rows to count them stops at PostgREST's 1000-row limit.
+  // Only where the count is shown (the Admin type dialog).
+  if (withUsage) {
+    const counts = await Promise.all(
+      rows.map((row) => admin.from('bm_calendar_events').select('id', { count: 'exact', head: true }).eq('type_id', asString(row.id))),
+    )
+    counts.forEach(({ count, error: countError }, index) => {
+      fail(countError)
+      usage.set(asString(rows[index].id), count ?? 0)
+    })
+  }
+  return rows.map((row) => mapType(row, usage))
 }
 
-async function loadEvents(from: string, to: string, users: LoadedUsers, scope: { calendarId?: string; userId?: string } = {}) {
+async function loadEventRows(from: string, to: string, scope: { calendarId?: string; userId?: string } = {}) {
   const { calendarId, userId } = scope
   let query = getAdminClient()
     .from('bm_calendar_events')
@@ -224,7 +231,11 @@ async function loadEvents(from: string, to: string, users: LoadedUsers, scope: {
   if (userId) query = query.eq('user_id', userId)
   const { data, error } = await query
   fail(error)
-  return ((data ?? []) as RecordRow[]).map((row) => mapEvent(row, users))
+  return (data ?? []) as RecordRow[]
+}
+
+async function loadEvents(from: string, to: string, users: LoadedUsers, scope: { calendarId?: string; userId?: string } = {}) {
+  return (await loadEventRows(from, to, scope)).map((row) => mapEvent(row, users))
 }
 
 async function loadHolidays(from: string, to: string) {
@@ -238,19 +249,24 @@ async function loadHolidays(from: string, to: string) {
   return ((data ?? []) as RecordRow[]).map(mapHoliday)
 }
 
-export async function getCalendarWorkspace(from: string, to: string, actor: BmActor, calendarId?: string | null): Promise<CalendarWorkspace> {
+function assertRange(from: string, to: string) {
   if (to < from || to > addDays(from, 62)) throw new HttpError(400, 'ช่วงวันที่ไม่ถูกต้อง')
+}
+
+export async function getCalendarWorkspace(from: string, to: string, actor: BmActor, calendarId?: string | null): Promise<CalendarWorkspace> {
+  assertRange(from, to)
   const isAdmin = actor.role === 'Admin'
-  const [users, allCalendars] = await Promise.all([loadUsers(), loadCalendars(isAdmin)])
-  const calendars = isAdmin ? allCalendars : allCalendars.filter((calendar) => calendar.isActive)
-  const calendar = resolveCalendar(calendars, calendarId, isAdmin)
-  const [types, events, holidays, settings] = await Promise.all([
-    loadTypes(calendar.id, true),
-    loadEvents(from, to, users, { calendarId: calendar.id }),
+  const admin = getAdminClient()
+  const [users, allCalendars, holidays, settings] = await Promise.all([
+    loadUsers(),
+    loadCalendars(isAdmin),
     loadHolidays(from, to),
-    getAdminClient().from('bm_calendar_settings').select('holidays_synced_at,holidays_sync_error').eq('id', true).maybeSingle(),
+    admin.from('bm_calendar_settings').select('holidays_synced_at,holidays_sync_error').eq('id', true).maybeSingle(),
   ])
   fail(settings.error)
+  const calendars = isAdmin ? allCalendars : allCalendars.filter((calendar) => calendar.isActive)
+  const calendar = resolveCalendar(calendars, calendarId, isAdmin)
+  const [types, events] = await Promise.all([loadTypes(calendar.id, true, isAdmin), loadEvents(from, to, users, { calendarId: calendar.id })])
   const settingsRow = settings.data as RecordRow | null
   return {
     from,
@@ -265,6 +281,22 @@ export async function getCalendarWorkspace(from: string, to: string, actor: BmAc
     holidaysSyncedAt: nullableString(settingsRow?.holidays_synced_at),
     holidaysSyncError: nullableString(settingsRow?.holidays_sync_error),
   }
+}
+
+/**
+ * Only what changes when paging through one calendar (its entries and the holidays), in a single
+ * parallel round, so moving to another month does not reload users, calendars and types.
+ */
+export async function getCalendarRange(from: string, to: string, actor: BmActor, calendarId: string): Promise<CalendarRange> {
+  assertRange(from, to)
+  const [users, calendar, events, holidays] = await Promise.all([
+    loadUsers(),
+    requireCalendar(calendarId),
+    loadEventRows(from, to, { calendarId }),
+    loadHolidays(from, to),
+  ])
+  if (!calendar.isActive && actor.role !== 'Admin') throw new HttpError(404, 'ไม่พบปฏิทินนี้')
+  return { from, to, calendarId: calendar.id, today: todayBangkok(), events: events.map((row) => mapEvent(row, users)), holidays }
 }
 
 /* ---------- entries ---------- */
@@ -501,7 +533,7 @@ export async function createCalendarType(input: TypeInput & { calendarId?: strin
   const calendar = await requireCalendar(input.calendarId)
   const name = input.name.trim()
   await assertUniqueTypeName(name, calendar.id)
-  const types = await loadTypes(calendar.id)
+  const types = await loadTypes(calendar.id, false, false)
   const sortOrder = Math.max(0, ...types.map((type) => type.sortOrder)) + 10
   const { data, error } = await getAdminClient()
     .from('bm_calendar_types')
@@ -754,7 +786,7 @@ export async function getCalendarTodaySummary(): Promise<CalendarTodaySummary> {
   const today = todayBangkok()
   const [users, calendar] = await Promise.all([loadUsers(), defaultCalendar()])
   const [types, events, holidays] = await Promise.all([
-    loadTypes(calendar.id),
+    loadTypes(calendar.id, false, false),
     loadEvents(today, today, users, { calendarId: calendar.id }),
     loadHolidays(today, today),
   ])
@@ -827,7 +859,7 @@ export async function buildFeedForToken(token: string, scope: 'mine' | 'team', c
   const from = addDays(today, -60)
   const to = addDays(today, 365)
   const [types, events, holidays] = await Promise.all([
-    loadTypes(calendar.id),
+    loadTypes(calendar.id, false, false),
     loadEvents(from, to, users, { calendarId: calendar.id, userId: scope === 'mine' ? userId : undefined }),
     scope === 'team' ? loadHolidays(from, to) : Promise.resolve([] as CalendarHoliday[]),
   ])
@@ -927,7 +959,7 @@ export async function runDigest(date = todayBangkok()) {
 
 async function runDigestFor(calendar: CalendarBook, date: string, users: LoadedUsers, isOffDay: (day: string) => boolean, holidayByDate: Map<string, string>) {
   const admin = getAdminClient()
-  const types = await loadTypes(calendar.id)
+  const types = await loadTypes(calendar.id, false, false)
   const targets = [addDays(date, 1)]
   const events = await loadEvents(targets[0], targets[targets.length - 1], users, { calendarId: calendar.id })
   const typeById = new Map(types.map((type) => [type.id, type]))

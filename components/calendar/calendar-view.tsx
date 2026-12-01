@@ -1,7 +1,7 @@
 'use client'
 
 import './calendar.css'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CalendarDays, ChevronLeft, ChevronRight, Layers, LoaderCircle, Plus, Settings2, Smartphone, Tags } from 'lucide-react'
 import type { BmActor } from '@/lib/bm/types'
 import {
@@ -24,7 +24,7 @@ import {
   thaiRange,
   weekRange,
 } from '@/lib/calendar/rules'
-import type { CalendarBook, CalendarEvent, CalendarKind, CalendarType, CalendarWorkspace } from '@/lib/calendar/types'
+import type { CalendarBook, CalendarEvent, CalendarKind, CalendarRange, CalendarType, CalendarWorkspace } from '@/lib/calendar/types'
 import { api, Button, Notice, PageHeader } from '@/components/ui'
 import { CalendarIcon, COLOR_HEX } from '@/components/calendar/calendar-icon'
 import { CalendarBookDialog, EntryDialog, HolidayDialog, SubscribeDialog, TypeDialog, type EntryDraft } from '@/components/calendar/calendar-dialogs'
@@ -37,6 +37,19 @@ const MOBILE_QUERY = '(max-width: 767px)'
 function rangeFor(view: CalendarViewMode, anchor: string) {
   return view === 'month' ? monthGridRange(anchor.slice(0, 7)) : weekRange(anchor)
 }
+
+/** Ranges on either side of the one shown, fetched ahead so the next click is instant. */
+function neighbourRanges(view: CalendarViewMode, anchor: string) {
+  const anchors = view === 'month' ? [-1, 1].map((delta) => `${addMonths(anchor.slice(0, 7), delta)}-01`) : [addDays(anchor, -7), addDays(anchor, 7)]
+  return anchors.map((next) => rangeFor(view, next))
+}
+
+function rangeKey(calendarId: string, from: string, to: string) {
+  return `${calendarId}|${from}|${to}`
+}
+
+/** A cached range newer than this is shown without asking the server again. */
+const FRESH_MS = 30_000
 
 function calendarQuery(calendar: CalendarBook | undefined) {
   return calendar && !calendar.isDefault ? `cal=${calendar.id}&` : ''
@@ -97,22 +110,93 @@ export function CalendarView({
   }, [])
 
   const currentCalendarId = data.calendarId
+  /** Ranges already fetched for paging, per calendar; cleared whenever the full workspace reloads (after any change). */
+  const rangeCache = useRef(new Map<string, { range: CalendarRange; at: number }>())
+  const inflight = useRef(new Map<string, Promise<CalendarRange>>())
+  /** Only the latest navigation may change the screen, so a slow earlier response cannot overwrite a newer month. */
+  const requestSeq = useRef(0)
+
   /** Loads a range of one calendar (the one on screen unless another is given). */
   const load = useCallback(
     async (from: string, to: string, calendarId: string = currentCalendarId) => {
+      const seq = ++requestSeq.current
       setLoading(true)
       setError('')
       try {
         const result = await api<{ workspace: CalendarWorkspace }>(`/api/calendar?from=${from}&to=${to}&calendar=${calendarId}`)
-        setData(result.workspace)
+        if (seq !== requestSeq.current) return
+        const { workspace } = result
+        rangeCache.current.clear()
+        inflight.current.clear()
+        rangeCache.current.set(rangeKey(workspace.calendarId, from, to), {
+          range: { from, to, calendarId: workspace.calendarId, today: workspace.today, events: workspace.events, holidays: workspace.holidays },
+          at: Date.now(),
+        })
+        setData(workspace)
       } catch (loadError) {
-        setError(loadError instanceof Error ? loadError.message : 'โหลดปฏิทินไม่สำเร็จ')
+        if (seq === requestSeq.current) setError(loadError instanceof Error ? loadError.message : 'โหลดปฏิทินไม่สำเร็จ')
       } finally {
-        setLoading(false)
+        if (seq === requestSeq.current) setLoading(false)
       }
     },
     [currentCalendarId],
   )
+
+  /** Entries and holidays of a range (no users, calendars or types), shared between a click and a prefetch of the same range. */
+  const fetchRange = useCallback((from: string, to: string, calendarId: string) => {
+    const key = rangeKey(calendarId, from, to)
+    const pending = inflight.current.get(key)
+    if (pending) return pending
+    const request = api<{ range: CalendarRange }>(`/api/calendar?scope=range&from=${from}&to=${to}&calendar=${calendarId}`)
+      .then(({ range }) => {
+        if (inflight.current.get(key) === request) rangeCache.current.set(key, { range, at: Date.now() })
+        return range
+      })
+      .finally(() => {
+        if (inflight.current.get(key) === request) inflight.current.delete(key)
+      })
+    inflight.current.set(key, request)
+    return request
+  }, [])
+
+  /** Shows another range of the calendar on screen: at once from the cache when it has it, refreshed from the server when it is not fresh. */
+  const showRange = useCallback(
+    async (from: string, to: string) => {
+      const calendarId = currentCalendarId
+      const seq = ++requestSeq.current
+      const cached = rangeCache.current.get(rangeKey(calendarId, from, to))
+      const merge = (range: CalendarRange) => setData((current) => (current.calendarId === range.calendarId ? { ...current, ...range } : current))
+      setError('')
+      if (cached) {
+        merge(cached.range)
+        setLoading(false)
+        if (Date.now() - cached.at < FRESH_MS) return
+      } else {
+        setLoading(true)
+      }
+      try {
+        const range = await fetchRange(from, to, calendarId)
+        if (seq === requestSeq.current) merge(range)
+      } catch (loadError) {
+        if (seq === requestSeq.current && !cached) setError(loadError instanceof Error ? loadError.message : 'โหลดปฏิทินไม่สำเร็จ')
+      } finally {
+        if (seq === requestSeq.current) setLoading(false)
+      }
+    },
+    [currentCalendarId, fetchRange],
+  )
+
+  /* fetch the previous and next period in the background */
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      for (const { from, to } of neighbourRanges(view, anchor)) {
+        const cached = rangeCache.current.get(rangeKey(currentCalendarId, from, to))
+        if (cached && Date.now() - cached.at < FRESH_MS) continue
+        fetchRange(from, to, currentCalendarId).catch(() => undefined)
+      }
+    }, 250)
+    return () => window.clearTimeout(timer)
+  }, [view, anchor, currentCalendarId, fetchRange])
 
   /* keep the URL shareable */
   useEffect(() => {
@@ -131,7 +215,7 @@ export function CalendarView({
     setView(nextView)
     setAnchor(nextAnchor)
     const { from, to } = rangeFor(nextView, nextAnchor)
-    if (from < data.from || to > data.to) void load(from, to)
+    if (from < data.from || to > data.to) void showRange(from, to)
   }
 
   useEffect(() => {
