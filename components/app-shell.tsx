@@ -6,6 +6,7 @@ import { Activity, ArrowDownToLine, ArrowUpFromLine, BarChart3, BellRing, Biohaz
 import { isRestrictedRole, roleLabel } from '@/lib/bm/roles'
 import type { BmActor } from '@/lib/bm/types'
 import { api } from '@/components/ui'
+import { NotificationBell } from '@/components/notification-bell'
 
 type NavItem = { href: string; label: string; icon: typeof Activity }
 type NavSection = { title: string; items: NavItem[] }
@@ -111,6 +112,9 @@ export function AppShell({ actor, receivingEnabled, children }: { actor: BmActor
         { href: '/inventory', label: 'Stock', icon: Boxes },
       ]
 
+  // Admin/Staff are told about new delivery notes from sales representatives.
+  const notifications = actor.role === 'Admin' || actor.role === 'Staff'
+
   async function logout() {
     await api('/api/auth/logout', { method: 'POST' })
     router.replace('/login')
@@ -128,6 +132,7 @@ export function AppShell({ actor, receivingEnabled, children }: { actor: BmActor
             <p className="mt-1 hidden text-xs text-[#a8c8ce] lg:block">Quality Management System</p>
           </div>
           <div className="flex shrink-0 items-center gap-2 lg:hidden">
+            {notifications ? <NotificationBell panelId="notification-panel-mobile" receivingEnabled={Boolean(receivingEnabled)} /> : null}
             {actor.role !== 'Assistant' && !isRestrictedRole(actor.role) ? (
               <Link
                 href="/my-signature"
@@ -174,7 +179,10 @@ export function AppShell({ actor, receivingEnabled, children }: { actor: BmActor
           <div className="rounded-md border border-white/10 bg-white/5 p-3">
             <p className="font-bold text-white">{actor.displayName}</p>
             <p className="mt-1 text-[11px] text-[#a8c8ce]">{roleLabel(actor.role)} · E-Phis {actor.ephisId}</p>
-            <p className="mt-2 inline-flex items-center gap-1 text-[10px] font-bold text-[#7ee3d8]"><ShieldCheck className="size-3" /> Linked Genomic-CBH</p>
+            <div className="mt-2 flex items-center justify-between gap-2">
+              <p className="inline-flex items-center gap-1 text-[10px] font-bold text-[#7ee3d8]"><ShieldCheck className="size-3" /> Linked Genomic-CBH</p>
+              {notifications ? <NotificationBell panelId="notification-panel-desktop" receivingEnabled={Boolean(receivingEnabled)} /> : null}
+            </div>
             {actor.role !== 'Assistant' && !isRestrictedRole(actor.role) ? (
               <Link href="/my-signature" aria-current={pathname === '/my-signature' ? 'page' : undefined} className="mt-3 flex items-center gap-2 rounded-md border border-white/10 px-2.5 py-2 text-xs font-semibold text-[#cce7eb] transition hover:bg-white/10 hover:text-white focus-visible:ring-2 focus-visible:ring-[#7ee3d8] focus-visible:outline-none">
                 <PenLine className="size-3.5" /> ลายเซ็นของฉัน
