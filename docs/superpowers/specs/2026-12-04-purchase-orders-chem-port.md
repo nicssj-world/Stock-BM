@@ -1,6 +1,6 @@
 # Purchase orders: port from CHEM-IMMUNO-QMS
 
-Status: implemented on branch `feat/purchase-orders-chem-port`. **Not deployed.** Production migration, deployment and creation of real sales-representative accounts need separate owner approval.
+Status: released to Production on 2026-12-04 (PR #8, `5ad33e1`). UAT and creation of real sales-representative accounts are still pending. See `../release/2026-12-04-purchase-orders-release.md`.
 
 ## Source and scope
 
