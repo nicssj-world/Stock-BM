@@ -19,6 +19,7 @@ import { SupplierBillChecklist, SupplierBillUpload, type ImportedLotState } from
 import type { BarcodeScanDiagnostics } from '@/lib/receiving/barcode-diagnostics'
 import { matchSupplierBillRow, supplierBillNote, type SupplierBillImport } from '@/lib/receiving/supplier-bill'
 import type { DeliverySource } from '@/lib/purchase-orders/delivery'
+import type { NewItemFields } from '@/lib/stock/item-import'
 import { DeliveryBillImport } from '@/components/receiving/delivery-bill-import'
 
 type ScanEvidence = {
@@ -83,6 +84,8 @@ export type ReceiveAdapter = {
   importSupplierBill?: (file: File, vendorId: string) => Promise<SupplierBillImport>
   /** Parses the delivery note stored on a purchase order, like importSupplierBill. */
   importDeliveryNote?: (delivery: DeliverySource, vendorId: string) => Promise<SupplierBillImport>
+  /** Creates a new item from an unmatched Bill row (codes approved for this Vendor); returns the refreshed workspace. */
+  createSupplierItem?: (input: NewItemFields & { vendorId: string; rdthCode: string; materialNo: string; description: string }) => Promise<{ receiving: ReceivingWorkspace }>
   /** Remembers a Bill code → item for this Vendor; returns the refreshed workspace. */
   rememberSupplierCode?: (input: { vendorId: string; stockItemId: string; rdthCode: string; materialNo: string; description: string }) => Promise<{ status: 'approved' | 'pending'; receiving: ReceivingWorkspace }>
 }
@@ -334,12 +337,23 @@ export function ReceiveWizard({ data, adapter, onReceived, onError, delivery = n
     const entry = importedLots.find((candidate) => candidate.lot.key === lotKey)
     if (!entry || !adapter.rememberSupplierCode || !vendorId) throw new Error('ไม่สามารถบันทึกการจับคู่ได้')
     const result = await adapter.rememberSupplierCode({ vendorId, stockItemId, rdthCode: entry.lot.rdthCode, materialNo: entry.lot.materialNo, description: entry.lot.description })
-    if (result.status === 'approved') {
-      const aliases = result.receiving.supplierCodes.filter((code) => code.vendorId === vendorId && code.status === 'approved')
-      setImportedLots((current) => current.map((candidate) => candidate.status !== 'pending' || candidate.lot.match.status === 'matched' ? candidate
-        : { ...candidate, lot: { ...candidate.lot, match: matchSupplierBillRow(candidate.lot, result.receiving.items, aliases) } }))
-    }
+    if (result.status === 'approved') rematchImported(result.receiving)
     return result.status
+  }
+
+  /** Re-matches still-unmatched LOTs against the refreshed Item Master and this Vendor's approved codes. */
+  function rematchImported(receiving: ReceivingWorkspace) {
+    const aliases = receiving.supplierCodes.filter((code) => code.vendorId === vendorId && code.status === 'approved')
+    setImportedLots((current) => current.map((candidate) => candidate.status !== 'pending' || candidate.lot.match.status === 'matched' ? candidate
+      : { ...candidate, lot: { ...candidate.lot, match: matchSupplierBillRow(candidate.lot, receiving.items, aliases) } }))
+  }
+
+  /** Creates the Bill row's item, then re-matches every LOT that shares its codes. */
+  async function createImportedItem(lotKey: string, fields: NewItemFields) {
+    const entry = importedLots.find((candidate) => candidate.lot.key === lotKey)
+    if (!entry || !adapter.createSupplierItem || !vendorId) throw new Error('ไม่สามารถสร้างสินค้าได้')
+    const result = await adapter.createSupplierItem({ ...fields, vendorId, rdthCode: entry.lot.rdthCode, materialNo: entry.lot.materialNo, description: entry.lot.description })
+    rematchImported(result.receiving)
   }
 
   function resetImport() {
@@ -551,7 +565,7 @@ export function ReceiveWizard({ data, adapter, onReceived, onError, delivery = n
 
     <div>{stepTitle(2, 'รูปใบส่งของ (หลักฐาน)', Boolean(evidence))}<div className="mt-2"><InvoiceImageCrop value={evidence} onChange={setEvidence} disabled={busy} /></div></div>
 
-    {importedLots.length ? <SupplierBillChecklist data={data} lots={importedLots} receivedDate={receivedDate} locationId={importLocationId} onLocationChange={setImportLocationId} quickReceiveBlocked={selectedInvoice ? 'ผูกใบส่งของอยู่ — แต่ละ LOT ต้องเลือกรายการในใบส่งของผ่าน “ตรวจ/แก้ไข”' : null} disabled={busy} onQuickReceive={quickReceiveImported} onOpen={openImported} onNotReceived={(key) => markImported(key, 'not_received', null)} onUndo={undoImported} vendorId={vendorId} onRemember={adapter.rememberSupplierCode ? rememberImported : undefined} /> : null}
+    {importedLots.length ? <SupplierBillChecklist data={data} lots={importedLots} receivedDate={receivedDate} locationId={importLocationId} onLocationChange={setImportLocationId} quickReceiveBlocked={selectedInvoice ? 'ผูกใบส่งของอยู่ — แต่ละ LOT ต้องเลือกรายการในใบส่งของผ่าน “ตรวจ/แก้ไข”' : null} disabled={busy} onQuickReceive={quickReceiveImported} onOpen={openImported} onNotReceived={(key) => markImported(key, 'not_received', null)} onUndo={undoImported} vendorId={vendorId} onRemember={adapter.rememberSupplierCode ? rememberImported : undefined} onCreateItem={adapter.createSupplierItem ? createImportedItem : undefined} /> : null}
 
     <Card className="space-y-4 p-4">
       {stepTitle(3, 'เพิ่มรายการรับ: Scan → Item/Lot/Expiry → จำนวน', lines.length > 0)}

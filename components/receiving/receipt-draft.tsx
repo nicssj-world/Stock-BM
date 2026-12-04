@@ -58,6 +58,11 @@ export function ReceiptDraft({ data, onSaved, onError, delivery = null, onDelive
     async importDeliveryNote(source, vendorId) {
       return api<SupplierBillImport>(`/api/purchase-orders/${source.purchaseOrderId}/delivery/${source.attachmentId}/import`, { method: 'POST', body: JSON.stringify({ vendorId }) })
     },
+    async createSupplierItem(input) {
+      const result = await api<{ itemId: string; receiving: ReceivingWorkspace }>('/api/receiving/supplier-items', { method: 'POST', body: JSON.stringify(input) })
+      onSaved(result.receiving, 'สร้างสินค้าใหม่ในทะเบียนและจำรหัสผู้ขายแล้ว')
+      return result
+    },
     async rememberSupplierCode(input) {
       const result = await api<{ status: 'approved' | 'pending'; receiving: ReceivingWorkspace }>('/api/receiving/supplier-codes', { method: 'POST', body: JSON.stringify(input) })
       onSaved(result.receiving, result.status === 'approved' ? 'จำการจับคู่รหัสผู้ขายแล้ว — ครั้งหน้าระบบจะจับคู่ให้อัตโนมัติ' : 'ส่งการจับคู่รหัสผู้ขายให้ Admin อนุมัติแล้ว (ดูที่แท็บ รหัสผู้ขาย)')
