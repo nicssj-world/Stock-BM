@@ -10,6 +10,7 @@ This runbook is prepared only. **Nothing here has been run against Production.**
 | `56423f8` | PO pages, Excel export, sales-rep confirmation |
 | `165fcd2` | Delivery notes linked to receiving |
 | `e617499` | Delivery notifications |
+| `2c630e5` | Item Master import from supplier Bills |
 
 ## Migrations (apply in this order, nothing else)
 
@@ -18,6 +19,7 @@ This runbook is prepared only. **Nothing here has been run against Production.**
 202612040001_bm_purchase_orders.sql
 202612040002_bm_po_delivery_receiving.sql
 202612040003_bm_delivery_notifications.sql
+202612040004_bm_item_import.sql
 ```
 
 - None of them changes the stock ledger or `receive_bm_stock*`, and none seeds data or turns on a feature flag.
@@ -27,11 +29,12 @@ This runbook is prepared only. **Nothing here has been run against Production.**
 
 | Check | Result |
 |---|---|
-| `npx vitest run` | PASS: 886 passed, 1 skipped (repo default) |
+| `npx vitest run` | PASS: 896 passed, 1 skipped (repo default) |
 | `npx tsc --noEmit` | PASS |
 | `npm run lint` | PASS: 0 errors; 30 warnings, all pre-existing |
 | `npm run build` | PASS |
-| SQL tests on real PostgreSQL 17 | PASS: all 17 files in `supabase/tests/` (14 existing plus new `l0-24`, `l0-25`, `l0-26`), on a disposable local cluster with all 114 migrations applied |
+| SQL tests on real PostgreSQL 17 | PASS: all 18 files in `supabase/tests/` (14 existing plus new `l0-24` to `l0-27`), on a disposable local cluster with all 115 migrations applied |
+| Owner's sample supplier Bill (read-only copy) against the live Item Master (read-only) | PASS: 13 rows parsed into 13 products, all `Existing`; nothing would be created |
 | `npm run test:db` (Supabase local in Docker) | NOT RUN: Docker is not installed on this machine |
 | Browser E2E (staff → SalesRep → receiving) | NOT RUN: needs local Supabase Auth (Docker) |
 | Concurrent confirmation creating unique PO numbers | NOT RUN as a concurrency test. Same design as CHEM: a row-locked counter plus an advisory lock per client key. Sequential uniqueness and repeated confirmation are covered by `l0-24`. |
@@ -40,7 +43,7 @@ About the plain-PostgreSQL harness: it stubs `auth.uid()`, `storage.buckets/obje
 
 ## Owner steps after approval
 
-1. Follow the backup, dry-run and snapshot steps in `2026-09-18-stock1-production-safe-release.md`. Check that the dry-run lists exactly the four files above.
+1. Follow the backup, dry-run and snapshot steps in `2026-09-18-stock1-production-safe-release.md`. Check that the dry-run lists exactly the five files above.
 2. Deploy the app.
 3. Create sales-representative accounts in Admin → Users with Stock role **SalesRep (ผู้แทนขาย · ใบสั่งซื้อเท่านั้น)**. They are `nipt_users` accounts with Genomic role `CBH-Staff`; you accepted this risk as for Signer.
 4. Receiving from a delivery note needs the receiving flag `bm_receiving_policies.is_enabled`. Do step 5 after the deploy. Ordering, rep confirmation, delivery upload and notifications work without the flag.
@@ -89,3 +92,8 @@ About the plain-PostgreSQL harness: it stubs `auth.uid()`, `storage.buckets/obje
    - trying to receive the same file again is refused.
 4. Reverse the receipt's stock transaction. The order's received quantity goes back down.
 5. Cancel an order whose delivery-note receipt is still a draft. Confirming that receipt is refused.
+6. Item import:
+   - At receiving, import a synthetic Bill with an unknown RDTH. Use "สร้างสินค้าใหม่", fill category and unit, and check the LOT matches the new item.
+   - Repeating with the same name or code is refused.
+   - At `/item-import`, stage a Bill with new and existing rows, set the batch defaults, then apply. Only the New rows are created.
+   - Stage another Bill and cancel it. Nothing changes.

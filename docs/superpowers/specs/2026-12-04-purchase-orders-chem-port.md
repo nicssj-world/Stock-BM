@@ -72,3 +72,41 @@ Status: implemented on branch `feat/purchase-orders-chem-port`. **Not deployed.*
 - CHEM keeps one receive draft per file and continues an Invoice for partial deliveries. Stock-BM links one receipt per file. A later delivery should come as a new delivery note (a new Bill). The order page shows outstanding quantities.
 - The vendor evaluation snapshot's `poNumber` stays `null`; it is not linked yet.
 - No E2E browser run was possible: this machine has no Docker, so there is no local Supabase Auth.
+
+## Item Master import from supplier Bills (added 2026-12-04)
+
+**Source and decisions**
+- Ported from CHEM-IMMUNO `createSupplierExcelProduct` and the incremental product import (`origin/main` `2620830`).
+- Owner decisions:
+  - Both a single-row create during receiving and a whole-file staged import.
+  - The file is the same 9-column supplier Bill; the owner supplied a sample Bill.
+  - Category, unit, minimum and Lot/Expiry tracking are entered on the review screen.
+  - Admin and Staff may create items.
+
+**Values**
+- `item_code` and `catalog_no` = RDTH Code; `name` = Description. Both can be edited before creating.
+- The RDTH and Material codes become approved supplier codes for the chosen vendor, plus a vendor link (`vendor_catalog_no` = RDTH).
+- Material No. is **not** written to `manufacturer_barcode`, because that field holds the scannable GTIN.
+
+**Duplicates fail closed.** Creation is refused when any of these is already in use:
+- the item code;
+- the same active name (ignoring case and spaces);
+- RDTH or Material as a Catalog/REF (also without leading zeros), as an item code, or as a live supplier code of that vendor.
+
+**Staged import**
+- Dispositions: `New`, `Existing` (skipped), `Conflict`, `Duplicate in file`.
+- CHEM's `Update` is left out because a Bill carries no master data to update.
+- Only one review is open at a time.
+- Apply is all-or-nothing and re-checks every row.
+- Batches and rows are immutable once applied or cancelled.
+
+**Not done:** existing items are never edited, and no lot, balance or stock is written.
+
+**Files**
+- `supabase/migrations/202612040004_bm_item_import.sql`
+- `lib/stock/item-import.ts`, `lib/server/item-import.ts`
+- `app/api/receiving/supplier-items`, `app/api/stock/item-import/**`
+- `app/(protected)/item-import`
+- `components/receiving/new-item-dialog.tsx`, `components/stock/*`
+
+**Check against the owner's sample.** All 13 rows of the sample already match the live Item Master. Receiving that Bill needs no new items.
