@@ -3,7 +3,8 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 // The Signer role is denied by default: requireActor rejects it, and only the
-// routes a Signer needs opt in with requireAnyActor / requireSigningActor.
+// routes a Signer needs opt in with requireAnyActor / requireSigningActor /
+// requireSignatureOwner (own signature only).
 const SIGNER_API_ROUTES = new Set([
   'app/api/attachments/route.ts',
   'app/api/attachments/[id]/route.ts',
@@ -28,7 +29,7 @@ describe('Signer role', () => {
   })
 
   it('reaches only the allow-listed API routes', () => {
-    const opened = routes('app/api').filter((path) => /requireAnyActor|requireSigningActor/.test(readFileSync(path, 'utf8')))
+    const opened = routes('app/api').filter((path) => /requireAnyActor|requireSigningActor|requireSignatureOwner/.test(readFileSync(path, 'utf8')))
     expect(opened.sort()).toEqual([...SIGNER_API_ROUTES].sort())
   })
 

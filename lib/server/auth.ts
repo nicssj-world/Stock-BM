@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { redirect } from 'next/navigation'
+import { asBmRole } from '@/lib/bm/roles'
 import type { BmActor, BmRole } from '@/lib/bm/types'
 import { HttpError } from '@/lib/server/errors'
 import { getAdminClient } from '@/lib/supabase/admin'
@@ -10,12 +11,6 @@ type RecordRow = Record<string, unknown>
 
 function asString(value: unknown) {
   return typeof value === 'string' ? value : ''
-}
-
-function asBmRole(value: unknown): BmRole {
-  const role = asString(value)
-  if (role === 'Admin' || role === 'Assistant' || role === 'Signer') return role
-  return 'Staff'
 }
 
 export async function getActor(): Promise<BmActor | null> {
@@ -46,15 +41,40 @@ export async function getActor(): Promise<BmActor | null> {
 
 /** Where each role lands after signing in. */
 export function homePathForRole(role: BmRole) {
-  return role === 'Assistant' ? '/hpv' : role === 'Signer' ? '/eqa' : '/dashboard'
+  return role === 'Assistant' ? '/hpv' : role === 'Signer' ? '/eqa' : role === 'SalesRep' ? '/purchase-orders/history' : '/dashboard'
 }
 
 const SIGNER_DENIED = 'บัญชีผู้ลงนามใช้ได้เฉพาะการลงนามเอกสาร EQA และจัดการลายเซ็นของตัวเอง'
+const SALES_REP_DENIED = 'บัญชีผู้แทนขายใช้ได้เฉพาะใบสั่งซื้อและลายเซ็นของตัวเอง'
 
-/** Any signed-in role, Signer included. Only routes a Signer may use call this. */
-export async function requireAnyActor() {
+async function requireSignedInActor() {
   const actor = await getActor()
   if (!actor) throw new HttpError(401, 'Unauthorized')
+  return actor
+}
+
+// SalesRep is denied by default everywhere. Only purchase-order routes
+// (requirePurchaseOrderActor) and the person's own signature
+// (requireSignatureOwner) let a sales representative in.
+
+/** Any signed-in role, Signer included (SalesRep excluded). Only routes a Signer may use call this. */
+export async function requireAnyActor() {
+  const actor = await requireSignedInActor()
+  if (actor.role === 'SalesRep') throw new HttpError(403, SALES_REP_DENIED)
+  return actor
+}
+
+/** Purchase-order routes: Admin, Staff or SalesRep. Each route narrows further (e.g. Staff-only editing). */
+export async function requirePurchaseOrderActor() {
+  const actor = await requireSignedInActor()
+  if (actor.role === 'Admin' || actor.role === 'Staff' || actor.role === 'SalesRep') return actor
+  throw new HttpError(403, actor.role === 'Signer' ? SIGNER_DENIED : 'Stock Staff or Admin permission required')
+}
+
+/** The person's own saved signature: everyone except Assistant. */
+export async function requireSignatureOwner() {
+  const actor = await requireSignedInActor()
+  if (actor.role === 'Assistant') throw new HttpError(403, 'Stock Staff or Admin permission required')
   return actor
 }
 
@@ -81,7 +101,7 @@ export async function requireStockOperator() {
   return actor
 }
 
-/** Admin, Staff or Signer: signing documents and managing one's own signature. */
+/** Admin, Staff or Signer: signing documents (EQA, equipment, vendor reports). */
 export async function requireSigningActor() {
   const actor = await requireAnyActor()
   if (actor.role === 'Assistant') throw new HttpError(403, 'Stock Staff or Admin permission required')
@@ -97,7 +117,7 @@ export async function requireLayoutActor() {
 
 export async function requirePageActor() {
   const actor = await requireLayoutActor()
-  if (actor.role === 'Signer') redirect(homePathForRole(actor.role))
+  if (actor.role === 'Signer' || actor.role === 'SalesRep') redirect(homePathForRole(actor.role))
   return actor
 }
 
@@ -111,7 +131,22 @@ export async function requireFullPageActor() {
 export async function requireSigningPageActor() {
   const actor = await requireLayoutActor()
   if (actor.role === 'Assistant') redirect('/hpv')
+  if (actor.role === 'SalesRep') redirect(homePathForRole(actor.role))
   return actor
+}
+
+/** The person's own signature page: everyone except Assistant. */
+export async function requireSignaturePageActor() {
+  const actor = await requireLayoutActor()
+  if (actor.role === 'Assistant') redirect('/hpv')
+  return actor
+}
+
+/** Purchase-order pages: Admin, Staff and SalesRep. */
+export async function requirePurchaseOrderPageActor() {
+  const actor = await requireLayoutActor()
+  if (actor.role === 'Admin' || actor.role === 'Staff' || actor.role === 'SalesRep') return actor
+  redirect(homePathForRole(actor.role))
 }
 
 export async function requireAdminPageActor() {

@@ -1,4 +1,5 @@
 import 'server-only'
+import { asBmRole as parseBmRole } from '@/lib/bm/roles'
 
 import type { BmActor, BmRole } from '@/lib/bm/types'
 import type {
@@ -91,12 +92,13 @@ async function loadUsers(): Promise<{ active: MorningTalkUser[]; allById: Map<st
       id: asString(row.id),
       ephisId: asString(row.ephis_id),
       displayName: asString(row.display_name),
-      role: access?.role === 'Admin' || access?.role === 'Assistant' || access?.role === 'Signer' ? access.role : 'Staff',
+      role: parseBmRole(access?.role),
       active: Boolean(row.is_active) && Boolean(access?.is_active),
     }
   })
   const toMorningTalkUser = (user: typeof all[number]): MorningTalkUser => ({ id: user.id, ephisId: user.ephisId, displayName: user.displayName, role: user.role as BmRole })
-  const active = all.filter((user) => user.active).map(toMorningTalkUser)
+  // Sales representatives are supplier staff, never Morning Talk participants.
+  const active = all.filter((user) => user.active && user.role !== 'SalesRep').map(toMorningTalkUser)
   const allById = new Map(all.map((user) => [user.id, toMorningTalkUser(user)]))
   return { active, allById }
 }

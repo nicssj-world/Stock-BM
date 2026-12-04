@@ -2,7 +2,8 @@
 
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
-import { Activity, ArrowDownToLine, ArrowUpFromLine, BarChart3, BellRing, Biohazard, Boxes, Building2, CalendarCheck, CalendarDays, ClipboardCheck, Dna, GitCompareArrows, FlaskConical, LineChart, LogOut, MoveRight, PenLine, QrCode, Settings, ShieldCheck, Thermometer, Users } from 'lucide-react'
+import { Activity, ArrowDownToLine, ArrowUpFromLine, BarChart3, BellRing, Biohazard, Boxes, Building2, CalendarCheck, CalendarDays, ClipboardCheck, ClipboardList, Dna, GitCompareArrows, FlaskConical, LineChart, LogOut, MoveRight, PenLine, QrCode, Settings, ShieldCheck, Thermometer, Users } from 'lucide-react'
+import { isRestrictedRole, roleLabel } from '@/lib/bm/roles'
 import type { BmActor } from '@/lib/bm/types'
 import { api } from '@/components/ui'
 
@@ -23,6 +24,7 @@ const stockSection: NavSection = {
     { href: '/inventory', label: 'คลัง / Inventory', icon: Boxes },
     { href: '/movements', label: 'รับ-จ่าย / Movements', icon: MoveRight },
     { href: '/scan', label: 'สแกน / Scan', icon: QrCode },
+    { href: '/purchase-orders', label: 'ใบสั่งซื้อ / Purchase orders', icon: ClipboardList },
     { href: '/reports', label: 'รายงาน / Reports & Audit', icon: BarChart3 },
     { href: '/vendors', label: 'ผู้ขาย / Vendors', icon: Building2 },
   ],
@@ -74,18 +76,31 @@ const signerSection: NavSection = {
   ],
 }
 
+// A SalesRep (supplier's sales representative) sees only purchase orders and their own signature.
+const salesRepSection: NavSection = {
+  title: 'ใบสั่งซื้อ',
+  items: [
+    { href: '/purchase-orders/history', label: 'ใบสั่งซื้อ', icon: ClipboardList },
+    { href: '/my-signature', label: 'ลายเซ็นของฉัน', icon: PenLine },
+  ],
+}
+
 export function AppShell({ actor, receivingEnabled, children }: { actor: BmActor; receivingEnabled?: boolean; children: React.ReactNode }) {
   const pathname = usePathname()
   const searchParams = useSearchParams()
   const router = useRouter()
   const sections: NavSection[] = actor.role === 'Signer'
     ? [signerSection]
+    : actor.role === 'SalesRep'
+    ? [salesRepSection]
     : actor.role === 'Assistant'
     ? [assistantManagementSection]
     : [homeSection, { ...stockSection, items: receivingEnabled ? [stockSection.items[0], receivingItem, ...stockSection.items.slice(1)] : stockSection.items }, managementSection, qualitySection, monitoringSection]
   if (actor.role === 'Admin') sections.push({ title: 'System', items: [{ href: '/admin', label: 'Admin', icon: Settings }] })
   const mobileItems: NavItem[] = actor.role === 'Signer'
     ? signerSection.items
+    : actor.role === 'SalesRep'
+    ? salesRepSection.items
     : actor.role === 'Assistant'
     ? assistantManagementSection.items
     : [
@@ -109,11 +124,11 @@ export function AppShell({ actor, receivingEnabled, children }: { actor: BmActor
           <div className="min-w-0">
             <p className="text-[11px] font-bold tracking-[0.2em] text-[#7ee3d8] uppercase">Chonburi Hospital</p>
             <h1 className="mt-1 text-xl leading-tight font-bold">Molecular-CBH QMS</h1>
-            <p className="mt-1 truncate text-xs text-[#a8c8ce] lg:hidden">{actor.displayName} · {actor.role === 'Signer' ? 'ผู้ลงนาม' : actor.role}</p>
+            <p className="mt-1 truncate text-xs text-[#a8c8ce] lg:hidden">{actor.displayName} · {roleLabel(actor.role)}</p>
             <p className="mt-1 hidden text-xs text-[#a8c8ce] lg:block">Quality Management System</p>
           </div>
           <div className="flex shrink-0 items-center gap-2 lg:hidden">
-            {actor.role !== 'Assistant' && actor.role !== 'Signer' ? (
+            {actor.role !== 'Assistant' && !isRestrictedRole(actor.role) ? (
               <Link
                 href="/my-signature"
                 aria-label="ลายเซ็นของฉัน"
@@ -158,9 +173,9 @@ export function AppShell({ actor, receivingEnabled, children }: { actor: BmActor
         <div className="hidden border-t border-white/10 p-4 lg:block">
           <div className="rounded-md border border-white/10 bg-white/5 p-3">
             <p className="font-bold text-white">{actor.displayName}</p>
-            <p className="mt-1 text-[11px] text-[#a8c8ce]">{actor.role === 'Signer' ? 'ผู้ลงนาม' : actor.role} · E-Phis {actor.ephisId}</p>
+            <p className="mt-1 text-[11px] text-[#a8c8ce]">{roleLabel(actor.role)} · E-Phis {actor.ephisId}</p>
             <p className="mt-2 inline-flex items-center gap-1 text-[10px] font-bold text-[#7ee3d8]"><ShieldCheck className="size-3" /> Linked Genomic-CBH</p>
-            {actor.role !== 'Assistant' && actor.role !== 'Signer' ? (
+            {actor.role !== 'Assistant' && !isRestrictedRole(actor.role) ? (
               <Link href="/my-signature" aria-current={pathname === '/my-signature' ? 'page' : undefined} className="mt-3 flex items-center gap-2 rounded-md border border-white/10 px-2.5 py-2 text-xs font-semibold text-[#cce7eb] transition hover:bg-white/10 hover:text-white focus-visible:ring-2 focus-visible:ring-[#7ee3d8] focus-visible:outline-none">
                 <PenLine className="size-3.5" /> ลายเซ็นของฉัน
               </Link>
