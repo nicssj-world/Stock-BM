@@ -18,6 +18,8 @@ import { ScanTextField } from '@/components/receiving/scan-text-field'
 import { SupplierBillChecklist, SupplierBillUpload, type ImportedLotState } from '@/components/receiving/supplier-bill-import'
 import type { BarcodeScanDiagnostics } from '@/lib/receiving/barcode-diagnostics'
 import { matchSupplierBillRow, supplierBillNote, type SupplierBillImport } from '@/lib/receiving/supplier-bill'
+import type { DeliverySource } from '@/lib/purchase-orders/delivery'
+import { DeliveryBillImport } from '@/components/receiving/delivery-bill-import'
 
 type ScanEvidence = {
   raw: string
@@ -63,6 +65,8 @@ export type ReceiveSubmission = {
   note: string | null
   /** True when the lines came from a supplier Bill import (receipt source 'import'). */
   fromImport: boolean
+  /** Set when the Bill is a delivery note attached to a purchase order; the server links the receipt to it. */
+  delivery: DeliverySource | null
 }
 
 /**
@@ -77,6 +81,8 @@ export type ReceiveAdapter = {
   submit: (submission: ReceiveSubmission) => Promise<{ receiptId: string; receiptLabel?: string }>
   /** Parses a supplier Bill (.xlsx) and matches LOTs to the Item Master. Hidden when absent. */
   importSupplierBill?: (file: File, vendorId: string) => Promise<SupplierBillImport>
+  /** Parses the delivery note stored on a purchase order, like importSupplierBill. */
+  importDeliveryNote?: (delivery: DeliverySource, vendorId: string) => Promise<SupplierBillImport>
   /** Remembers a Bill code → item for this Vendor; returns the refreshed workspace. */
   rememberSupplierCode?: (input: { vendorId: string; stockItemId: string; rdthCode: string; materialNo: string; description: string }) => Promise<{ status: 'approved' | 'pending'; receiving: ReceivingWorkspace }>
 }
@@ -112,9 +118,14 @@ const blankEditor = (locationId: string): EditorState => ({
   acceptanceReasonNote: null,
 })
 
-export function ReceiveWizard({ data, adapter, onReceived, onError }: {
+export function ReceiveWizard({ data, adapter, onReceived, onError, delivery = null, onClearDelivery, onDeliveryReceived }: {
   data: ReceivingWorkspace
   adapter: ReceiveAdapter
+  /** A purchase-order delivery note chosen from the receiving queue. */
+  delivery?: DeliverySource | null
+  onClearDelivery?: () => void
+  /** Called after a receipt from the delivery note was saved, so the queue can refresh. */
+  onDeliveryReceived?: () => void
   onReceived: (result: { receiptId: string; assessment: ReceiptAssessmentContext }) => void
   onError?: (message: string) => void
 }) {
@@ -299,7 +310,15 @@ export function ReceiveWizard({ data, adapter, onReceived, onError }: {
 
   async function importSupplierBill(file: File) {
     if (!adapter.importSupplierBill) return
-    const bill = await adapter.importSupplierBill(file, vendorId)
+    applyImportedBill(await adapter.importSupplierBill(file, vendorId))
+  }
+
+  async function importDeliveryNote() {
+    if (!adapter.importDeliveryNote || !delivery) return
+    applyImportedBill(await adapter.importDeliveryNote(delivery, vendorId))
+  }
+
+  function applyImportedBill(bill: SupplierBillImport) {
     const billNo = bill.invoiceNumber.trim().toLocaleUpperCase('en-US')
     if (data.receipts.some((receipt) => receipt.status !== 'cancelled' && receipt.receiptNo?.trim().toLocaleUpperCase('en-US') === billNo)) {
       throw new Error(`Bill ${bill.invoiceNumber} รับเข้าแล้ว (มีใบรับเข้าเลขนี้อยู่) — ห้าม Import ซ้ำ`)
@@ -459,7 +478,7 @@ export function ReceiveWizard({ data, adapter, onReceived, onError }: {
     setBusy(true)
     setSubmitError(null)
     try {
-      const submission: ReceiveSubmission = { vendorId, invoiceId: invoiceId || null, receiptNo: receiptNo.trim() || null, receivedDate, lines: toSubmissionLines(), evidence, note: importedBill ? supplierBillNote(importedBill) : null, fromImport: Boolean(importedBill) }
+      const submission: ReceiveSubmission = { vendorId, invoiceId: invoiceId || null, receiptNo: receiptNo.trim() || null, receivedDate, lines: toSubmissionLines(), evidence, note: importedBill ? supplierBillNote(importedBill) : null, fromImport: Boolean(importedBill), delivery: importedBill && delivery ? delivery : null }
       const result = await adapter.submit(submission)
       const context = assessmentContext(result.receiptId, result.receiptLabel ?? (receiptNo.trim() || result.receiptId.slice(0, 8)))
       setLines([])
@@ -472,6 +491,7 @@ export function ReceiveWizard({ data, adapter, onReceived, onError }: {
       setEditor(blankEditor(editor.locationId))
       resetImport()
       onReceived({ receiptId: result.receiptId, assessment: context })
+      if (submission.delivery) onDeliveryReceived?.()
     } catch (error) {
       const message = error instanceof Error ? error.message : 'ยืนยันรับสินค้าไม่สำเร็จ'
       if (error instanceof ReceiveDraftSavedError) {
@@ -523,7 +543,8 @@ export function ReceiveWizard({ data, adapter, onReceived, onError }: {
           <div className="flex flex-wrap items-center gap-2"><Button type="button" variant="secondary" disabled={!invoiceBarcode.trim()} onClick={() => resolveInvoiceBarcode(invoiceBarcode)}>ค้นหา Invoice</Button>
           {invoiceScanNotice ? <p className="text-xs text-[#315763]" role="status">{invoiceScanNotice}</p> : null}</div>
         </div>
-        {adapter.importSupplierBill ? <div className="sm:col-span-2"><SupplierBillUpload disabled={busy} vendorSelected={Boolean(vendorId)} imported={importedBill} onImport={importSupplierBill} onClear={clearImport} /></div> : null}
+        {delivery && adapter.importDeliveryNote ? <div className="sm:col-span-2"><DeliveryBillImport delivery={delivery} disabled={busy} vendorSelected={Boolean(vendorId)} imported={importedBill} onImport={importDeliveryNote} onClear={clearImport} onCancel={() => { clearImport(); onClearDelivery?.() }} /></div>
+          : adapter.importSupplierBill ? <div className="sm:col-span-2"><SupplierBillUpload disabled={busy} vendorSelected={Boolean(vendorId)} imported={importedBill} onImport={importSupplierBill} onClear={clearImport} /></div> : null}
         {vendorId && openInvoices.length ? <Field label="ใบส่งของที่รอรับ (Expected receipt)" hint="ไม่บังคับ — ใช้ติดตามรับบางส่วน"><Select value={invoiceId} onChange={(event) => { setInvoiceId(event.target.value); patchEditor({ invoiceLineId: '' }) }}><option value="">ไม่ผูกใบส่งของ</option>{openInvoices.map((invoice) => <option key={invoice.id} value={invoice.id}>{invoice.invoiceNo ?? invoice.id.slice(0, 8)} · {invoice.lines.length} รายการ</option>)}</Select></Field> : null}
       </div>
     </Card>

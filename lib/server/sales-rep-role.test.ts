@@ -44,3 +44,17 @@ describe('SalesRep role', () => {
     expect(readFileSync('lib/server/morning-talk.ts', 'utf8')).toContain("user.active && user.role !== 'SalesRep'")
   })
 })
+
+describe('purchase-order delivery notes in the generic attachment routes', () => {
+  it('cannot be listed, uploaded or deleted through the generic routes', () => {
+    const route = readFileSync('app/api/attachments/route.ts', 'utf8')
+    expect(route.match(/entityType === DELIVERY_ENTITY_TYPE/g)?.length).toBe(2)
+    const attachments = readFileSync('lib/server/attachments.ts', 'utf8')
+    // Refused before the stored file is removed.
+    for (const fn of ['export async function deleteAttachment(', 'export async function deleteStoredAttachment(', 'export async function deleteEntityAttachments(']) {
+      const body = attachments.slice(attachments.indexOf(fn))
+      expect(body.indexOf('DELIVERY_ENTITY_TYPE'), fn).toBeGreaterThan(-1)
+      expect(body.indexOf('DELIVERY_ENTITY_TYPE'), fn).toBeLessThan(body.indexOf('.remove('))
+    }
+  })
+})

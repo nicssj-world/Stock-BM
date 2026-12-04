@@ -6,6 +6,7 @@ import {
   type AttachmentModule,
 } from "@/lib/server/attachments";
 import { HttpError } from "@/lib/server/errors";
+import { DELIVERY_ENTITY_TYPE } from "@/lib/purchase-orders/delivery";
 import { respond } from "@/lib/server/route";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { assertEquipmentWriteAllowed } from "@/lib/server/equipment-archive";
@@ -64,6 +65,8 @@ export async function GET(request: Request) {
     const entityType = (url.searchParams.get("entityType") ?? "").trim();
     const entityId = url.searchParams.get("entityId");
     if (!entityType) throw new HttpError(400, "entityType is required");
+    // Purchase-order delivery notes have their own access rules and routes.
+    if (entityType === DELIVERY_ENTITY_TYPE) throw new HttpError(403, "ใช้หน้าใบสั่งซื้อเพื่อดูใบส่งของ");
     return {
       attachments: await listAttachments(mod, entityType, entityId || null),
     };
@@ -89,6 +92,8 @@ export async function POST(request: Request) {
     if (!(file instanceof File)) throw new HttpError(400, "file is required");
     if (!entityType || !kind)
       throw new HttpError(400, "entityType and kind are required");
+    if (entityType === DELIVERY_ENTITY_TYPE)
+      throw new HttpError(403, "แนบใบส่งของได้จากหน้าใบสั่งซื้อเท่านั้น");
     await assertEqaAttachmentAllowed(mod, entityType, entityId, kind);
     if (mod === "stock" && entityType === "vendor-issue") await assertVendorIssueAttachmentAllowed(actor, entityId);
     if (mod === "equipment" && entityType === "equipment" && actor.role !== "Admin")

@@ -2,17 +2,37 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { FileText, History, PackageCheck, Tags } from 'lucide-react'
 import type { ReceivingWorkspace } from '@/lib/receiving/types'
 import { Card, Notice, PageHeader, StatCard, StatusBadge, Tabs } from '@/components/ui'
 import { InvoiceEditor } from '@/components/receiving/invoice-editor'
 import { ReceiptDraft } from '@/components/receiving/receipt-draft'
 import { SupplierCodesPanel } from '@/components/receiving/supplier-codes-panel'
+import { PoDeliveryQueue } from '@/components/receiving/po-delivery-queue'
+import type { DeliveryFile, DeliverySource } from '@/lib/purchase-orders/delivery'
 
 type ReceivingTab = 'receive' | 'invoices' | 'history' | 'codes'
 
-export function ReceivingView({ initialData, isAdmin = false }: { initialData: ReceivingWorkspace; isAdmin?: boolean }) {
+export function ReceivingView({ initialData, isAdmin = false, deliveryQueue = [], initialDelivery = null, deliveryError = null }: { initialData: ReceivingWorkspace; isAdmin?: boolean; deliveryQueue?: DeliveryFile[]; initialDelivery?: DeliverySource | null; deliveryError?: string | null }) {
+  const router = useRouter()
   const [data, setData] = useState(initialData)
+  const [delivery, setDelivery] = useState<DeliverySource | null>(initialDelivery)
+  const [seenDelivery, setSeenDelivery] = useState(initialDelivery?.attachmentId ?? null)
+  const [draftKey, setDraftKey] = useState(0)
+  // A new delivery note chosen from the queue (?po=&delivery=) starts a fresh receive form.
+  if ((initialDelivery?.attachmentId ?? null) !== seenDelivery) {
+    setSeenDelivery(initialDelivery?.attachmentId ?? null)
+    setDelivery(initialDelivery)
+    if (initialDelivery) setDraftKey((key) => key + 1)
+  }
+
+  function clearDelivery() {
+    // Drop ?po=&delivery= without remounting the form, so the assessment dialog stays open; then reload the queue.
+    setDelivery(null)
+    window.history.replaceState(null, '', '/receiving')
+    router.refresh()
+  }
   const [tab, setTab] = useState<ReceivingTab>('receive')
   const [notice, setNotice] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null)
 
@@ -37,13 +57,15 @@ export function ReceivingView({ initialData, isAdmin = false }: { initialData: R
     <div className="mx-auto max-w-[1500px] space-y-5">
       <PageHeader eyebrow="Stock receiving" title="รับเข้าสินค้า / Receiving" description="ใบรับเข้าใหม่แยกจาก ledger เดิม และจะเขียน stock ผ่าน confirm path ที่ตรวจสอบซ้ำในฐานข้อมูล" />
       {notice ? <Notice tone={notice.tone}>{notice.text}</Notice> : null}
+      {deliveryError ? <Notice tone="danger">{deliveryError}</Notice> : null}
       <div className="grid gap-3 sm:grid-cols-3">
         <StatCard label="ร่างใบรับเข้า" value={data.receipts.filter((receipt) => receipt.status === 'draft').length} />
         <StatCard label="ยืนยันแล้ว" value={data.receipts.filter((receipt) => receipt.status === 'confirmed').length} tone="accepted" />
         <StatCard label="Vendor ใช้งาน" value={data.vendors.filter((vendor) => vendor.isActive).length} />
       </div>
       <Tabs tabs={tabs} active={tab} onChange={setTab} />
-      {tab === 'receive' ? <ReceiptDraft data={data} onSaved={onSaved} onError={onError} /> : null}
+      {tab === 'receive' && deliveryQueue.length ? <PoDeliveryQueue items={deliveryQueue} /> : null}
+      {tab === 'receive' ? <ReceiptDraft key={draftKey} data={data} onSaved={onSaved} onError={onError} delivery={delivery} onDeliveryDone={clearDelivery} /> : null}
       {tab === 'invoices' ? <InvoiceEditor data={data} onSaved={onSaved} onError={onError} canCloseShort={isAdmin} /> : null}
       {tab === 'history' ? <HistoryList data={data} /> : null}
       {tab === 'codes' ? <SupplierCodesPanel data={data} isAdmin={isAdmin} onSaved={onSaved} onError={onError} /> : null}

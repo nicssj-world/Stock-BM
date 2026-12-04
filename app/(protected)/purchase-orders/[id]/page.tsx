@@ -1,10 +1,13 @@
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
+import { PoDeliveryFiles, PoReceivingProgress } from '@/components/purchase-orders/po-delivery-files'
 import { PoDocumentView } from '@/components/purchase-orders/po-document-view'
 import { PoEditor } from '@/components/purchase-orders/po-editor'
 import { formatThaiDateTime } from '@/lib/bm/thai-date'
 import { requirePurchaseOrderPageActor } from '@/lib/server/auth'
-import { getPoEditorData, getPurchaseOrder, orderPermissions } from '@/lib/server/purchase-orders'
+import { canUploadDelivery, listDeliveryFiles, loadReceivedQuantities } from '@/lib/server/po-delivery'
+import { getPoEditorData, getPurchaseOrder, isPoStaff, orderPermissions } from '@/lib/server/purchase-orders'
+import { getReceivingNavEnabled } from '@/lib/server/receiving'
 
 export const metadata: Metadata = { title: 'ใบสั่งซื้อ' }
 
@@ -20,7 +23,16 @@ export default async function PurchaseOrderPage({ params, searchParams }: { para
 
   if (header.status !== 'draft' && !editing) {
     // A confirmed order always shows its saved snapshot, never today's stock or minimum.
-    return <PoDocumentView key={`${header.id}:${header.orderRevision}`} header={header} lines={lines} created={Boolean(query.created)} revised={query.revised === '1'} {...permissions} />
+    // Delivery notes and receiving progress appear once the sales representative acknowledged it.
+    const [files, received, receivingEnabled] = header.acknowledgedAt
+      ? await Promise.all([listDeliveryFiles(actor, header.id), loadReceivedQuantities(actor, header.id), getReceivingNavEnabled()])
+      : [null, null, false]
+    return (
+      <PoDocumentView key={`${header.id}:${header.orderRevision}`} header={header} lines={lines} created={Boolean(query.created)} revised={query.revised === '1'} {...permissions}>
+        {files ? <PoDeliveryFiles orderId={header.id} files={files} canUpload={canUploadDelivery(actor, header)} staff={isPoStaff(actor)} receivingEnabled={receivingEnabled} /> : null}
+        {received ? <PoReceivingProgress lines={lines} received={received} /> : null}
+      </PoDocumentView>
+    )
   }
 
   const data = await getPoEditorData(lines.map((line) => line.itemId))
