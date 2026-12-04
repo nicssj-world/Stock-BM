@@ -39,6 +39,7 @@ import { LAB_LOCK_MIN_POINTS } from '@/lib/iqc/types'
 import { calculateBaselineStats, evaluateVlScope, expectedNormalResult, type BaselineValue, type EvaluationAnalyte, type EvaluationBaseline } from '@/lib/iqc/baseline'
 import { cv, evaluateLatest, evaluateLatestByPolicy, mean, sd, toStat, WESTGARD_RULES, type QcStatus, type WestgardPolicyProfile, type WestgardRule } from '@/lib/iqc/westgard'
 import { normalizeTestSets, parseTestSets } from '@/lib/iqc/test-sets'
+import { cd4ActiveStats, evaluateCd4Initial, evaluateCd4History } from '@/lib/iqc/cd4-evaluation'
 import { groupPlannedTestSets, instrumentsWithoutPlans } from '@/lib/iqc/control-plan-scope'
 import { isVlControlLot, planSpecBatch, type SpecBatchItem } from '@/lib/iqc/spec-batch'
 import { summarizeSetupHealth } from '@/lib/iqc/setup-health'
@@ -181,6 +182,13 @@ async function assertUsableControlLots(lotIds: string[]) {
     const expiryDate = nullableString(lot.expiry_date)
     if (expiryDate && expiryDate < today) throw new HttpError(400, `Control lot ${lotNumber} หมดอายุแล้ว`)
   }
+}
+
+/** Narrow integration admission; reuses native live equipment/lot checks. */
+export async function assertReportCenterIqcReferences(instrumentId: string, controlLotId: string, analyteIds: string[]) {
+  if (await resolveCd4RunInstrumentId(analyteIds, instrumentId) !== instrumentId) throw new HttpError(409, 'Report Center instrument mapping requires review')
+  await assertUsableControlLots([controlLotId])
+  await assertLinkedIqcInstrument(instrumentId)
 }
 
 async function countIqcReferences(table: string, column: string, id: string) {
@@ -1981,6 +1989,15 @@ export async function createRun(input: {
       const scale = analyte?.scale ?? 'linear'
       if (numeric == null) throw new HttpError(400, `Numeric value required for ${analyte?.code ?? 'analyte'}`)
       if (scale === 'log10' && numeric <= 0) throw new HttpError(400, `${analyte?.code} value must be > 0 for log scale`)
+      if (isCd4Analyte(analyte)) {
+        const evaluated = evaluateCd4Initial({ numeric, scale, stats: cd4ActiveStats(spec), prior: priorByKey.get(key) ?? [], rules: plan?.westgardRules })
+        return {
+          run_id: runId, control_lot_id: value.controlLotId, analyte_id: value.analyteId,
+          numeric_value: numeric, stat_value: evaluated.statValue, qualitative_value: null,
+          z_score: evaluated.z, violated_rules: evaluated.violated, status: evaluated.status,
+          evaluation_baseline_id: null, evaluation_policy_profile: null, evaluated_at: null,
+        }
+      }
       const statValue = toStat(numeric, scale)
       const { meanValue, sdValue } = baseline?.state === 'approved'
         ? { meanValue: baseline.mean, sdValue: baseline.sd }
@@ -2601,6 +2618,24 @@ async function recalculateChartStatuses(controlLotId: string, analyteId: string,
   const spec = ((specRows ?? []) as RecordRow[]).map(mapSpec)[0]
   const { meanValue, sdValue } = activeStats(spec)
   const rulesByInstrument = new Map(((planRows ?? []) as RecordRow[]).map((row) => [asString(row.instrument_id), parseWestgardRules(row.westgard_rules)]))
+  if (isCd4Analyte(analyte)) {
+    const evaluations = evaluateCd4History({
+      dataType: analyte.dataType, expectedQualitative: spec?.expectedQualitative,
+      stats: cd4ActiveStats(spec), rulesByInstrument,
+      points: ((valueRows ?? []) as RecordRow[]).map((row) => ({
+        id: asString(row.id), when: asString((row.iqc_runs as RecordRow | null)?.run_datetime),
+        statValue: row.stat_value == null ? null : Number(row.stat_value),
+        instrumentId: nullableString((row.iqc_runs as RecordRow | null)?.instrument_id),
+        qualitativeValue: nullableString(row.qualitative_value), isVoided: Boolean(row.is_voided),
+      })),
+    })
+    for (const evaluation of evaluations) {
+      const { error } = await admin.from('iqc_result_values')
+        .update({ z_score: evaluation.z, violated_rules: evaluation.violated, status: evaluation.status }).eq('id', evaluation.id)
+      fail(error)
+    }
+    return
+  }
   const ordered = ((valueRows ?? []) as RecordRow[])
     .map((row) => ({
       row,
