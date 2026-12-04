@@ -48,7 +48,7 @@ About the plain-PostgreSQL harness: it stubs `auth.uid()`, `storage.buckets/obje
 3. Create sales-representative accounts in Admin → Users with Stock role **SalesRep (ผู้แทนขาย · ใบสั่งซื้อเท่านั้น)**. They are `nipt_users` accounts with Genomic role `CBH-Staff`; you accepted this risk as for Signer.
 4. Receiving from a delivery note needs the receiving flag `bm_receiving_policies.is_enabled`. Do step 5 after the deploy. Ordering, rep confirmation, delivery upload and notifications work without the flag.
 5. **Receiving flag (owner decision 2026-12-04: on).**
-   - **What was found on 2026-12-04.** A read-only check of the Supabase project in `.env.local` (the only environment) showed:
+   - **What was found on 2026-12-04.** A read-only check of the Supabase project configured in `.env.local` (the only environment) showed:
      - the newest policy is version 1, with `is_enabled = true` and `expiry_exception_enabled = false`;
      - `is_approved = false`: the flag was switched on without an approval record.
 
