@@ -1,4 +1,5 @@
 import 'server-only'
+import { asBmRole as parseBmRole } from '@/lib/bm/roles'
 
 import type { AdminUserRow, BmActor, BmRole, GenomicRole } from '@/lib/bm/types'
 import { writeAudit } from '@/lib/server/audit'
@@ -24,9 +25,7 @@ function asString(value: unknown) {
 }
 
 function asBmRole(value: unknown): BmRole {
-  const role = asString(value)
-  if (role === 'Admin' || role === 'Assistant' || role === 'Signer') return role
-  return 'Staff'
+  return parseBmRole(value)
 }
 
 async function assertAdmin(actor: BmActor) {

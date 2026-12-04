@@ -1,12 +1,14 @@
 'use client'
 
 import { useState } from 'react'
-import { AlertCircle, BookmarkPlus, CheckCircle2, Download, FileSpreadsheet, PackageCheck, PackageX, RotateCcw, SquarePen } from 'lucide-react'
+import { AlertCircle, BookmarkPlus, CheckCircle2, Download, FileSpreadsheet, PackageCheck, PackagePlus, PackageX, RotateCcw, SquarePen } from 'lucide-react'
 import { torExpiryCompliance } from '@/lib/bm/shelf-life'
 import { normalizeSupplierCode, type SupplierBillImport, type SupplierBillLot } from '@/lib/receiving/supplier-bill'
 import type { ReceivingWorkspace } from '@/lib/receiving/types'
 import { Button, Card, Field, Notice, Select, StatusBadge } from '@/components/ui'
 import { ItemPicker } from '@/components/receiving/item-picker'
+import { NewItemDialog } from '@/components/receiving/new-item-dialog'
+import type { NewItemFields } from '@/lib/stock/item-import'
 
 export type ImportedLotState = { lot: SupplierBillLot; status: 'pending' | 'received' | 'not_received'; lineKey: string | null }
 
@@ -63,7 +65,7 @@ export function SupplierBillUpload({ disabled, vendorSelected, imported, onImpor
 }
 
 /** Per-LOT checklist: every LOT from the file must be received or marked not received before review. */
-export function SupplierBillChecklist({ data, lots, receivedDate, locationId, onLocationChange, quickReceiveBlocked, disabled, onQuickReceive, onOpen, onNotReceived, onUndo, vendorId, onRemember }: {
+export function SupplierBillChecklist({ data, lots, receivedDate, locationId, onLocationChange, quickReceiveBlocked, disabled, onQuickReceive, onOpen, onNotReceived, onUndo, vendorId, onRemember, onCreateItem }: {
   data: ReceivingWorkspace
   lots: ImportedLotState[]
   receivedDate: string
@@ -79,7 +81,10 @@ export function SupplierBillChecklist({ data, lots, receivedDate, locationId, on
   vendorId: string
   /** Remember this LOT's RDTH/Material code → item for the Vendor. Absent = feature hidden. */
   onRemember?: (key: string, stockItemId: string) => Promise<'approved' | 'pending'>
+  /** Create a new Item Master entry from this LOT's Bill row. Absent = feature hidden. */
+  onCreateItem?: (key: string, fields: NewItemFields) => Promise<void>
 }) {
+  const [creating, setCreating] = useState<SupplierBillLot | null>(null)
   const [remembering, setRemembering] = useState<string | null>(null)
   const [picked, setPicked] = useState<string | null>(null)
   const [rememberBusy, setRememberBusy] = useState(false)
@@ -140,6 +145,7 @@ export function SupplierBillChecklist({ data, lots, receivedDate, locationId, on
             <Button type="button" disabled={disabled || Boolean(quickReason)} title={quickReason ?? undefined} onClick={() => onQuickReceive(lot.key)}><CheckCircle2 className="size-4" />รับตามไฟล์ ({lot.quantity})</Button>
             <Button type="button" variant="secondary" disabled={disabled} onClick={() => onOpen(lot.key)}><SquarePen className="size-4" />ตรวจ/แก้ไข</Button>
             {onRemember && lot.match.status === 'missing' && !awaitingApproval(lot) ? <Button type="button" variant="ghost" disabled={disabled} onClick={() => { setRemembering(remembering === lot.key ? null : lot.key); setPicked(null); setRememberError(null) }}><BookmarkPlus className="size-4" />จับคู่และจำไว้</Button> : null}
+            {onCreateItem && lot.match.status === 'missing' && !awaitingApproval(lot) ? <Button type="button" variant="ghost" disabled={disabled} onClick={() => setCreating(lot)}><PackagePlus className="size-4" />สร้างสินค้าใหม่</Button> : null}
             <Button type="button" variant="ghost" disabled={disabled} onClick={() => onNotReceived(lot.key)}><PackageX className="size-4" />ไม่ได้รับ</Button>
           </>}
         </div>
@@ -152,5 +158,6 @@ export function SupplierBillChecklist({ data, lots, receivedDate, locationId, on
       </li>
     })}</ul>
     {pending ? <p className="flex items-center gap-1 text-xs text-[#58747d]"><PackageCheck className="size-4" />ต้องตรวจครบทุก LOT ก่อนกด “ตรวจสอบก่อนยืนยัน”</p> : null}
+    {creating && onCreateItem ? <NewItemDialog lot={creating} onClose={() => setCreating(null)} onCreate={async (fields) => { await onCreateItem(creating.key, fields); setCreating(null) }} /> : null}
   </Card>
 }

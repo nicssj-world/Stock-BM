@@ -1,4 +1,5 @@
 import 'server-only'
+import { asBmRole as parseBmRole } from '@/lib/bm/roles'
 
 import type { BmActor, BmRole } from '@/lib/bm/types'
 import { todayBangkok } from '@/lib/bm/rules'
@@ -33,9 +34,7 @@ function asNumber(value: unknown) {
 }
 
 function asBmRole(value: unknown): BmRole {
-  const role = asString(value)
-  if (role === 'Admin' || role === 'Assistant' || role === 'Signer') return role
-  return 'Staff'
+  return parseBmRole(value)
 }
 
 function clean(value: string) {

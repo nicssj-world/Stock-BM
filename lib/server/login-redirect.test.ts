@@ -22,3 +22,14 @@ describe('loginRedirectPath', () => {
     expect(loginRedirectPath('Signer', '/eqa-evil')).toBe('/eqa')
   })
 })
+
+describe('loginRedirectPath for sales representatives', () => {
+  it('keeps a SalesRep on purchase orders or their own signature page', () => {
+    expect(loginRedirectPath('SalesRep', '/inventory')).toBe('/purchase-orders/history')
+    expect(loginRedirectPath('SalesRep', null)).toBe('/purchase-orders/history')
+    expect(loginRedirectPath('SalesRep', '/purchase-orders/abc')).toBe('/purchase-orders/abc')
+    expect(loginRedirectPath('SalesRep', '/my-signature')).toBe('/my-signature')
+    expect(loginRedirectPath('SalesRep', '/purchase-orders-evil')).toBe('/purchase-orders/history')
+    expect(loginRedirectPath('SalesRep', '/eqa')).toBe('/purchase-orders/history')
+  })
+})

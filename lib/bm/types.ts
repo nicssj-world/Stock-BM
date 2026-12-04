@@ -3,7 +3,11 @@
  * Can only view EQA documents and sign the roles assigned to them, and manage
  * their own signature. Every other page and API rejects it (see lib/server/auth.ts).
  */
-export type BmRole = 'Admin' | 'Staff' | 'Assistant' | 'Signer'
+/**
+ * SalesRep: a supplier's sales representative. Can only open confirmed purchase orders,
+ * acknowledge them with their saved signature and attach delivery notes, and manage their own signature.
+ */
+export type BmRole = 'Admin' | 'Staff' | 'Assistant' | 'Signer' | 'SalesRep'
 export type GenomicRole = 'Admin' | 'CBH-Staff'
 export type StockTransactionType = 'receive' | 'issue' | 'move' | 'adjustment' | 'reversal'
 export type ExpiryState = 'ok' | 'expiring' | 'expired' | 'none'

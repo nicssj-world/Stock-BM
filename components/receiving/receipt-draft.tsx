@@ -7,6 +7,7 @@ import { remainingShelfLife, torExpiryCompliance } from '@/lib/bm/shelf-life'
 import { receiptQuantitySummary, type ReceiptAssessmentAnswers } from '@/lib/receiving/assessment'
 import { cumulativeReceived, receiptIssues } from '@/lib/receiving/rules'
 import type { SupplierBillImport } from '@/lib/receiving/supplier-bill'
+import type { DeliverySource } from '@/lib/purchase-orders/delivery'
 import type { Receipt, ReceivingWorkspace } from '@/lib/receiving/types'
 import { api, Button, Card, Notice, StatusBadge } from '@/components/ui'
 import { AttachmentList } from '@/components/attachments'
@@ -41,7 +42,7 @@ export function assessmentContextForReceipt(receipt: Receipt, data: ReceivingWor
   }
 }
 
-export function ReceiptDraft({ data, onSaved, onError }: { data: ReceivingWorkspace; onSaved: (data: ReceivingWorkspace, text: string) => void; onError: (text: string) => void }) {
+export function ReceiptDraft({ data, onSaved, onError, delivery = null, onDeliveryDone }: { data: ReceivingWorkspace; onSaved: (data: ReceivingWorkspace, text: string) => void; onError: (text: string) => void; delivery?: DeliverySource | null; onDeliveryDone?: () => void }) {
   const [busy, setBusy] = useState(false)
   const [assessment, setAssessment] = useState<ReceiptAssessmentContext | null>(null)
   const drafts = data.receipts.filter((receipt) => receipt.status === 'draft')
@@ -53,6 +54,14 @@ export function ReceiptDraft({ data, onSaved, onError }: { data: ReceivingWorksp
       form.append('file', file)
       form.append('vendorId', vendorId)
       return api<SupplierBillImport>('/api/receiving/import/supplier-bill', { method: 'POST', body: form })
+    },
+    async importDeliveryNote(source, vendorId) {
+      return api<SupplierBillImport>(`/api/purchase-orders/${source.purchaseOrderId}/delivery/${source.attachmentId}/import`, { method: 'POST', body: JSON.stringify({ vendorId }) })
+    },
+    async createSupplierItem(input) {
+      const result = await api<{ itemId: string; receiving: ReceivingWorkspace }>('/api/receiving/supplier-items', { method: 'POST', body: JSON.stringify(input) })
+      onSaved(result.receiving, 'สร้างสินค้าใหม่ในทะเบียนและจำรหัสผู้ขายแล้ว')
+      return result
     },
     async rememberSupplierCode(input) {
       const result = await api<{ status: 'approved' | 'pending'; receiving: ReceivingWorkspace }>('/api/receiving/supplier-codes', { method: 'POST', body: JSON.stringify(input) })
@@ -70,6 +79,7 @@ export function ReceiptDraft({ data, onSaved, onError }: { data: ReceivingWorksp
           source: submission.fromImport ? 'import' : submission.lines.some((line) => line.barcodeRaw) ? 'scan' : 'manual',
           note: submission.note,
           lines: submission.lines,
+          purchaseOrderDelivery: submission.delivery ? { purchaseOrderId: submission.delivery.purchaseOrderId, attachmentId: submission.delivery.attachmentId } : null,
         }),
       })
       onSaved(created.receiving, 'สร้างร่างใบรับเข้าแล้ว — กำลังยืนยัน')
@@ -151,7 +161,8 @@ export function ReceiptDraft({ data, onSaved, onError }: { data: ReceivingWorksp
       })}</ul>
     </Card> : null}
 
-    <ReceiveWizard data={data} adapter={adapter} onError={onError} onReceived={({ assessment: context }) => setAssessment(context)} />
+    <ReceiveWizard data={data} adapter={adapter} onError={onError} delivery={delivery} onClearDelivery={onDeliveryDone} onDeliveryReceived={onDeliveryDone}
+      onReceived={({ assessment: context }) => setAssessment(context)} />
 
     {drafts.length ? <div className="space-y-3">
       <p className="text-xs font-bold tracking-[0.14em] text-[#58747d] uppercase">ร่างที่ยังไม่ยืนยัน (ยังไม่เขียน stock)</p>

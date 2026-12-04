@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { BarChart3, Boxes, ClipboardList, QrCode } from 'lucide-react'
+import { BarChart3, Boxes, ClipboardList, FileSpreadsheet, QrCode } from 'lucide-react'
 import type { ReactNode } from 'react'
 
 const STOCK_NAV = [
@@ -10,6 +10,7 @@ const STOCK_NAV = [
   { href: '/movements', label: 'รับ-จ่าย', detail: 'Movements', icon: ClipboardList },
   { href: '/scan', label: 'สแกน', detail: 'Scan', icon: QrCode },
   { href: '/reports', label: 'รายงาน', detail: 'Reports', icon: BarChart3 },
+  { href: '/item-import', label: 'นำเข้าทะเบียน', detail: 'Item import', icon: FileSpreadsheet },
 ]
 
 export function StockModuleShell({ children, className = '' }: { children: ReactNode; className?: string }) {

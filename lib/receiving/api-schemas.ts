@@ -111,7 +111,7 @@ export const receiptLineInputSchema = z.object({
   sortOrder: z.number().int().min(0).max(10000).optional(),
 })
 
-export const receiptCreateSchema = z.object({
+const receiptBaseSchema = z.object({
   receiptNo: optionalText(120),
   invoiceId: z.string().uuid().nullable().optional(),
   vendorId: z.string().uuid(),
@@ -128,7 +128,12 @@ export const receiptCreateSchema = z.object({
   lines: z.array(receiptLineInputSchema).max(500).optional(),
 })
 
-export const receiptUpdateSchema = receiptCreateSchema.partial()
+// A receipt created from a purchase-order delivery note names that file; the server links it after creating the draft.
+export const receiptCreateSchema = receiptBaseSchema.extend({
+  purchaseOrderDelivery: z.object({ purchaseOrderId: z.string().uuid(), attachmentId: z.string().uuid() }).strict().nullable().optional(),
+})
+
+export const receiptUpdateSchema = receiptBaseSchema.partial()
 export const receiptLineUpdateSchema = receiptLineInputSchema.partial()
 export const confirmReceiptSchema = z.object({})
 

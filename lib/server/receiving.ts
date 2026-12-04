@@ -28,6 +28,7 @@ import { HttpError } from '@/lib/server/errors'
 import { listSupplierCodes } from '@/lib/server/supplier-codes'
 import { listVendors } from '@/lib/server/vendors'
 import { getAdminClient } from '@/lib/supabase/admin'
+import { linkDeliveryReceipt } from '@/lib/server/po-delivery'
 
 type RecordRow = Record<string, unknown>
 type SupabaseError = { code?: string; message: string }
@@ -447,13 +448,16 @@ export async function createReceiptDraft(input: ReceiptCreateInput, actor: BmAct
   const id = asString((data as RecordRow).id)
   try {
     await insertReceiptLines(id, input.lines)
+    // A receipt from a purchase-order delivery note is linked before anything else can use it;
+    // the link checks the stored file, the Bill identity and duplicate claims in the database.
+    if (input.purchaseOrderDelivery) await linkDeliveryReceipt(actor, { ...input.purchaseOrderDelivery, receiptId: id, vendorId: input.vendorId })
   } catch (error) {
-    // Keep the draft list clean when a line fails validation: the header
+    // Keep the draft list clean when a line or the delivery link fails: the header
     // row was just created by this request and has no ledger effect.
     await getAdminClient().from('bm_receipts').delete().eq('id', id).eq('status', 'draft')
     throw error
   }
-  await writeAudit(actor, 'receiving.receipt.create', 'stock-receipt', id, { vendorId: input.vendorId })
+  await writeAudit(actor, 'receiving.receipt.create', 'stock-receipt', id, { vendorId: input.vendorId, purchaseOrderDelivery: input.purchaseOrderDelivery ?? null })
   return { receiptId: id, receiving: await getReceivingWorkspace(actor) }
 }
 

@@ -1,4 +1,5 @@
 import 'server-only'
+import { asBmRole as parseBmRole } from '@/lib/bm/roles'
 
 import { randomBytes } from 'node:crypto'
 import type { BmActor, BmRole } from '@/lib/bm/types'
@@ -61,9 +62,7 @@ function nullableString(value: unknown) {
 }
 
 function asRole(value: unknown): BmRole {
-  const role = asString(value)
-  if (role === 'Admin' || role === 'Assistant' || role === 'Signer') return role
-  return 'Staff'
+  return parseBmRole(value)
 }
 
 function pick<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {

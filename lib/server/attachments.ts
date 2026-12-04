@@ -3,6 +3,7 @@ import "server-only";
 import type { BmActor } from "@/lib/bm/types";
 import { writeAudit } from "@/lib/server/audit";
 import { HttpError } from "@/lib/server/errors";
+import { DELIVERY_ENTITY_TYPE } from "@/lib/purchase-orders/delivery";
 import { getAdminClient } from "@/lib/supabase/admin";
 
 const BUCKET = "bm-quality";
@@ -200,6 +201,7 @@ export async function deleteEntityAttachments(input: {
   entityType: string;
   entityId: string;
 }): Promise<number> {
+  if (input.entityType === DELIVERY_ENTITY_TYPE) throw new HttpError(409, "ใบส่งของเป็นหลักฐาน ลบไม่ได้");
   const admin = getAdminClient();
   const { data, error } = await admin
     .from("bm_attachments")
@@ -260,6 +262,7 @@ async function getAttachmentRow(id: string) {
 
 export async function assertAttachmentAccess(id: string, actor: BmActor): Promise<void> {
   const row = await getAttachmentRow(id)
+  if (asString(row.entity_type) === DELIVERY_ENTITY_TYPE && actor.role !== 'Admin' && actor.role !== 'Staff') throw new HttpError(403, 'ใช้หน้าใบสั่งซื้อเพื่อดูใบส่งของ')
   if (asString(row.module) === 'equipment' && actor.role === 'Assistant') throw new HttpError(403, 'Equipment permission required')
   if (actor.role === 'Signer' && asString(row.module) !== 'eqa') throw new HttpError(403, 'Signer may only view EQA attachments')
 }
@@ -286,6 +289,8 @@ export async function deleteAttachment(
   const admin = getAdminClient();
   const row = await getAttachmentRow(id);
   const attachmentModule = asString(row.module);
+  // Delivery notes are evidence: refuse before the stored file is touched.
+  if (asString(row.entity_type) === DELIVERY_ENTITY_TYPE) throw new HttpError(409, "ใบส่งของเป็นหลักฐาน ลบไม่ได้");
   if (actor.role !== "Admin")
     throw new HttpError(403, "Admin permission required to delete attachment");
   await admin.storage.from(BUCKET).remove([asString(row.storage_path)]);
@@ -308,6 +313,7 @@ export async function deleteAttachment(
 export async function deleteStoredAttachment(id: string): Promise<void> {
   const admin = getAdminClient();
   const row = await getAttachmentRow(id);
+  if (asString(row.entity_type) === DELIVERY_ENTITY_TYPE) throw new HttpError(409, "ใบส่งของเป็นหลักฐาน ลบไม่ได้");
   await admin.storage.from(BUCKET).remove([asString(row.storage_path)]);
   const { error } = await admin.from("bm_attachments").delete().eq("id", id);
   fail(error);
