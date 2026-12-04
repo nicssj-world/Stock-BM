@@ -1,6 +1,34 @@
 # Purchase orders (CHEM-IMMUNO port): release notes and runbook
 
-This runbook is prepared only. **Nothing here has been run against Production.** Production migration, deployment and creating sales-representative accounts each need explicit owner approval.
+**Released to Production on 2026-12-04** on the owner's instruction: the five migrations below were applied and PR #8 was merged (`5ad33e1`). UAT has **not** been run, and creating sales-representative accounts is still an owner step.
+
+## Release record (2026-12-04)
+
+| Step | Result |
+|---|---|
+| Database backup | SKIPPED on the owner's instruction. There is no restore point taken for this release. |
+| Read-only preflight: dependencies present, role constraint and `current_bm_role` matching the repository, none of the new tables existing | PASS |
+| `supabase db push` | NOT USED (see "Applying migrations to this project") |
+| Rehearsal: the five files and their history rows in one transaction with `lock_timeout = 10s`, then rollback | PASS: nothing changed |
+| Apply: the same transaction, committed | PASS: versions `202612040000` to `202612040004` recorded in `supabase_migrations.schema_migrations` |
+| Row counts and stock balance of existing tables, before against after | PASS: unchanged |
+| New role allowed, new RPCs present, `anon` and `authenticated` unable to execute any new function, RLS enabled on every new table | PASS |
+| Receiving flag after release | `is_enabled = true`, `expiry_exception_enabled = false` (not changed by this release) |
+| CI on `main` for `5ad33e1` | PASS |
+| Vercel Production deployment of `5ad33e1` | PASS |
+| Unauthenticated smoke checks: `/login` loads, new pages redirect to login, the notifications API returns 401 | PASS |
+| Signed-in use of the new features on Production, and the UAT checklist below | NOT RUN |
+
+## Applying migrations to this project
+
+Do not run `supabase db push`. The remote migration history of this shared Supabase project does not match the file versions in this repository, so a push would try to replay old migrations.
+
+For a new migration:
+
+1. Check read-only that its dependencies exist and its objects do not.
+2. Put only the new files, and an insert of their versions into `supabase_migrations.schema_migrations`, in one transaction with a `lock_timeout`.
+3. Rehearse it ending in `rollback`, then run it ending in `commit`, with `supabase db query --linked -f <file>`.
+4. Migrate before merging: a merge to `main` deploys Production through Vercel.
 
 ## Commits (branch `feat/purchase-orders-chem-port`, from `main` `840bb22`)
 
@@ -12,7 +40,7 @@ This runbook is prepared only. **Nothing here has been run against Production.**
 | `e617499` | Delivery notifications |
 | `2c630e5` | Item Master import from supplier Bills |
 
-## Migrations (apply in this order, nothing else)
+## Migrations (applied in this order)
 
 ```text
 202612040000_bm_sales_rep_role.sql
@@ -25,7 +53,7 @@ This runbook is prepared only. **Nothing here has been run against Production.**
 - None of them changes the stock ledger or `receive_bm_stock*`, and none seeds data or turns on a feature flag.
 - `202612040002` adds triggers on the existing tables `bm_attachments` and `bm_receipts`. They act only on delivery-note rows and on receipts linked to a delivery note.
 
-## Evidence
+## Evidence before release
 
 | Check | Result |
 |---|---|
@@ -41,44 +69,50 @@ This runbook is prepared only. **Nothing here has been run against Production.**
 
 About the plain-PostgreSQL harness: it stubs `auth.uid()`, `storage.buckets/objects` and the `anon`, `authenticated` and `service_role` roles. It runs each migration in one transaction and loads the seed before `202608270002`, the same way `scripts/db-test.mjs` does.
 
-## Owner steps after approval
+## Remaining owner steps
 
-1. Follow the backup, dry-run and snapshot steps in `2026-09-18-stock1-production-safe-release.md`. Check that the dry-run lists exactly the five files above.
-2. Deploy the app.
-3. Create sales-representative accounts in Admin → Users with Stock role **SalesRep (ผู้แทนขาย · ใบสั่งซื้อเท่านั้น)**. They are `nipt_users` accounts with Genomic role `CBH-Staff`; you accepted this risk as for Signer.
-4. Receiving from a delivery note needs the receiving flag `bm_receiving_policies.is_enabled`. Do step 5 after the deploy. Ordering, rep confirmation, delivery upload and notifications work without the flag.
-5. **Receiving flag (owner decision 2026-12-04: on).**
-   - **What was found on 2026-12-04.** A read-only check of the Supabase project configured in `.env.local` (the only environment) showed:
-     - the newest policy is version 1, with `is_enabled = true` and `expiry_exception_enabled = false`;
-     - `is_approved = false`: the flag was switched on without an approval record.
+1. Run the UAT checklist below.
+2. After UAT, create sales-representative accounts in Admin → Users with Stock role **SalesRep (ผู้แทนขาย · ใบสั่งซื้อเท่านั้น)**. They are `nipt_users` accounts with Genomic role `CBH-Staff`; you accepted this risk as for Signer. UAT step 2 needs one test account of this role.
+3. Receiving from a delivery note needs the receiving flag `bm_receiving_policies.is_enabled`. It was on at release. Ordering, rep confirmation, delivery upload and notifications work without the flag.
+4. The newest flag version still has no approval record (`is_approved = false`). The reference below shows how the flag is checked, turned on and turned off.
 
-     Nothing was written. If the flag is still on at release time, skip the "Turn on" step below and run only the check.
-   - **Check (read-only).** Both the app (`loadPolicy`) and `confirm_bm_receipt` read only the newest version.
+## Receiving flag reference
 
-     ```sql
-     select version, is_enabled, expiry_exception_enabled, is_approved, approved_by, approved_at
-     from public.bm_receiving_policies order by version desc limit 1;
-     ```
+**Owner decision 2026-12-04: on.**
 
-   - **Turn on (only if the check shows `is_enabled = false`).**
-     - Add a new version. Never edit an old row: the versions are the history.
-     - Expiry exceptions stay off until P-01/P-02 are decided.
-     - Replace `<owner E-Phis>` with your own account.
+- **What was found on 2026-12-04.** A read-only check of the Supabase project configured in `.env.local` (the only environment) showed:
+  - the newest policy is version 1, with `is_enabled = true` and `expiry_exception_enabled = false`;
+  - `is_approved = false`: the flag was switched on without an approval record.
 
-     ```sql
-     insert into public.bm_receiving_policies(version, is_enabled, expiry_exception_enabled, expiry_exception_min_role,
-       expiry_exception_requires_second_approval, is_approved, approved_by, approved_at, created_by)
-     select coalesce(max(p.version), 0) + 1, true, false, null, null, true, u.id, now(), u.id
-     from public.bm_receiving_policies p, public.nipt_users u
-     where u.ephis_id = '<owner E-Phis>'
-     group by u.id;
-     ```
+  Nothing was written. It was still on after the release, so the "Turn on" step was not run.
+- **Check (read-only).** Both the app (`loadPolicy`) and `confirm_bm_receipt` read only the newest version.
 
-   - **Expected result.** Run the check again; the newest version shows `is_enabled = true` and `expiry_exception_enabled = false`. Open `/receiving` as Staff: the queue "ใบส่งของจากผู้แทนขาย" is shown.
-   - **Turn off (rollback).** Insert another new version with `is_enabled = false`, using the same statement with `true` changed to `false` in the third column. Stock already received stays in the ledger. Only new receipts stop.
-   - **Effect on staff.** The "รับเข้า / Receiving" menu is shown, and the mobile Receive button opens `/receiving` instead of `/movements?mode=receive`. Tell staff before you switch it on.
+  ```sql
+  select version, is_enabled, expiry_exception_enabled, is_approved, approved_by, approved_at
+  from public.bm_receiving_policies order by version desc limit 1;
+  ```
+
+- **Turn on (only if the check shows `is_enabled = false`).**
+  - Add a new version. Never edit an old row: the versions are the history.
+  - Expiry exceptions stay off until P-01/P-02 are decided.
+  - Replace `<owner E-Phis>` with your own account.
+
+  ```sql
+  insert into public.bm_receiving_policies(version, is_enabled, expiry_exception_enabled, expiry_exception_min_role,
+    expiry_exception_requires_second_approval, is_approved, approved_by, approved_at, created_by)
+  select coalesce(max(p.version), 0) + 1, true, false, null, null, true, u.id, now(), u.id
+  from public.bm_receiving_policies p, public.nipt_users u
+  where u.ephis_id = '<owner E-Phis>'
+  group by u.id;
+  ```
+
+- **Expected result.** Run the check again; the newest version shows `is_enabled = true` and `expiry_exception_enabled = false`. Open `/receiving` as Staff: the queue "ใบส่งของจากผู้แทนขาย" is shown.
+- **Turn off (rollback).** Insert another new version with `is_enabled = false`, using the same statement with `true` changed to `false` in the third column. Stock already received stays in the ledger. Only new receipts stop.
+- **Effect on staff.** The "รับเข้า / Receiving" menu is shown, and the mobile Receive button opens `/receiving` instead of `/movements?mode=receive`. Tell staff before you switch it on.
 
 ## UAT checklist (synthetic data)
+
+This runs on Production. A confirmed receipt adds real stock and a confirmed order uses a real order number, so stop before confirming a receipt, or reverse it afterwards.
 
 1. As Staff, create a draft, confirm it with a saved signature, print it (`/purchase-orders/[id]/report`) and export Excel.
 2. As SalesRep:
