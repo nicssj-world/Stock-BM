@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { getExpiryState, sortLotsFefo } from '@/lib/bm/rules'
+import { getExpiryState, sortLotsFefo, isLotExpired } from '@/lib/bm/rules'
 import type {
   BmActor,
   LotIssueContext,
@@ -652,6 +652,7 @@ export async function receiveStock(input: {
   note?: string | null
   manufacturerBarcode?: string | null
 }, actor: BmActor) {
+  if (isLotExpired(input.expiryDate)) throw new HttpError(409, 'สินค้าหมดอายุแล้ว ไม่สามารถรับเข้าได้')
   const { data, error } = await getAdminClient().rpc('receive_bm_stock', {
     p_item: input.itemId,
     p_lot_number: clean(input.lotNumber),
@@ -669,6 +670,13 @@ export async function receiveStock(input: {
   return getStockWorkspace(actor)
 }
 
+async function assertOperationalLot(lotId: string) {
+  const { data, error } = await getAdminClient().from('bm_stock_lots').select('expiry_date,lot_number').eq('id', lotId).maybeSingle()
+  fail(error)
+  if (!data) throw new HttpError(404, 'ไม่พบ Lot')
+  if (isLotExpired(nullableString(data.expiry_date))) throw new HttpError(409, `Lot ${asString(data.lot_number)} หมดอายุแล้ว กรุณาจัดการผ่านรายการสินค้าหมดอายุ`)
+}
+
 export async function issueStock(input: {
   lotId: string
   locationId: string
@@ -679,6 +687,7 @@ export async function issueStock(input: {
   overrideReason?: string | null
   expiredConfirmed: boolean
 }, actor: BmActor) {
+  await assertOperationalLot(input.lotId)
   const { data, error } = await getAdminClient().rpc('issue_bm_stock', {
     p_lot: input.lotId,
     p_location: input.locationId,
@@ -687,7 +696,7 @@ export async function issueStock(input: {
     p_reference_text: clean(input.reference),
     p_note: clean(input.note),
     p_override_reason: clean(input.overrideReason),
-    p_expired_confirmed: input.expiredConfirmed,
+    p_expired_confirmed: false,
     p_actor: actor.id,
   })
   fail(error)
@@ -703,6 +712,7 @@ export async function moveStock(input: {
   reference?: string | null
   note?: string | null
 }, actor: BmActor) {
+  await assertOperationalLot(input.lotId)
   const { data, error } = await getAdminClient().rpc('move_bm_stock', {
     p_lot: input.lotId,
     p_from_location: input.fromLocationId,
@@ -902,6 +912,7 @@ export async function resolveLotForIssue(token: string, actor: BmActor): Promise
   const item = workspace.items.find((candidate) => candidate.lots.some((lot) => lot.internalQrToken === trimmed))
   const lot = item?.lots.find((candidate) => candidate.internalQrToken === trimmed)
   if (!item || !lot) throw new HttpError(404, 'Lot not found for this QR')
+  if (isLotExpired(lot.expiryDate)) throw new HttpError(409, `Lot ${lot.lotNumber} หมดอายุแล้ว ไม่สามารถเบิกได้`)
   const balances = lot.balances.filter((balance) => balance.onHand > 0)
   const suggestedLocationId = [...balances].sort((a, b) => b.onHand - a.onHand)[0]?.locationId ?? null
   return {
@@ -1020,6 +1031,7 @@ export async function issueBatch(input: {
   const results: { lotId: string; ok: boolean; error?: string }[] = []
   for (const line of input.lines) {
     try {
+      await assertOperationalLot(line.lotId)
       const { data, error } = await admin.rpc('issue_bm_stock', {
         p_lot: line.lotId,
         p_location: line.locationId,
@@ -1028,7 +1040,7 @@ export async function issueBatch(input: {
         p_reference_text: clean(input.reference),
         p_note: clean(input.note),
         p_override_reason: clean(line.overrideReason),
-        p_expired_confirmed: line.expiredConfirmed ?? false,
+        p_expired_confirmed: false,
         p_actor: actor.id,
       })
       if (error) throw new Error(error.message)
