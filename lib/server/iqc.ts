@@ -1859,6 +1859,9 @@ export async function createRun(input: {
   await assertLinkedIqcInstrument(effectiveInstrumentId)
   const admin = getAdminClient()
   const consumableStockLots = await stockLotLabels((input.consumables ?? []).map((consumable) => consumable.stockLotId ?? ''))
+  for (const lot of consumableStockLots.values()) {
+    if (lot.expiryDate && lot.expiryDate < todayBangkok()) throw new HttpError(409, `Stock lot ${lot.lotNumber} หมดอายุแล้ว ไม่สามารถใช้กับ IQC run ใหม่ได้`)
+  }
 
   await assertUsableControlLots(lotIds)
   const [{ data: analyteRows, error: aErr }, { data: specRows, error: sErr }, { data: priorRows, error: pErr }, { data: planRows, error: planErr }, { data: baselineRows, error: baselineErr }, { data: lotRows, error: lotErr }, { data: materialRows, error: materialErr }] = await Promise.all([
