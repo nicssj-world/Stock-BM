@@ -26,7 +26,7 @@ import { getIqcControlPlanScope, groupPlannedTestSets, instrumentsWithoutPlans }
 import { parseTestSets } from '@/lib/iqc/test-sets'
 import { nextIncompleteSetupTask, summarizeSetupHealth } from '@/lib/iqc/setup-health'
 import { isAssignedSpecAnalyte, isVlControlLot } from '@/lib/iqc/spec-batch'
-import { formatDate } from '@/lib/bm/rules'
+import { formatDate, isLotExpired } from '@/lib/bm/rules'
 import { api, Button, Card, Field, Input, Notice, Select, StatusBadge, type StatusTone, Textarea } from '@/components/ui'
 import { ManagedList } from '@/components/managed-list'
 import { PortalEquipmentLinker } from '@/components/portal-equipment-linker'
@@ -545,7 +545,7 @@ function ControlLotTask({ data, onOk, onErr, onCreated }: { data: IqcWorkspace; 
   const equipmentStockLots = equipmentId ? data.stockLots.filter((lot) => lot.equipmentIds.includes(equipmentId)) : data.stockLots
   const materialStockLots = materialStockItemId ? equipmentStockLots.filter((lot) => lot.itemId === materialStockItemId) : equipmentStockLots
   const narrowedByMaterial = Boolean(materialStockItemId) && !showAllStock && materialStockLots.length > 0
-  const stockLots = narrowedByMaterial ? materialStockLots : equipmentStockLots
+  const stockLots = (narrowedByMaterial ? materialStockLots : equipmentStockLots).filter((lot) => !isLotExpired(lot.expiryDate) || lot.id === editingLot?.stockLotId)
   const usedStockLotIds = new Set(data.controlLots.filter((lot) => lot.stockLotId && lot.id !== editingLotId).map((lot) => lot.stockLotId!))
   const activeControlLots = data.controlLots.filter((lot) => lot.isActive)
   const inactiveControlLots = data.controlLots.filter((lot) => !lot.isActive)
