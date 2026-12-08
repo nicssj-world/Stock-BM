@@ -7,6 +7,7 @@ import { todayBangkok } from '@/lib/bm/rules'
 import type { ReceiptLineInput } from '@/lib/receiving/api-schemas'
 import { receiptQuantitySummary } from '@/lib/receiving/assessment'
 import { cumulativeReceived } from '@/lib/receiving/rules'
+import { findReceivingLot, searchReceivingLots } from '@/lib/receiving/existing-lots'
 import type { AcceptanceReasonCode, ReceiptDecision, ReceivingWorkspace, TorCompliance } from '@/lib/receiving/types'
 import { Button, Card, Field, Input, Notice, Select, StatusBadge } from '@/components/ui'
 import { ExpiryException } from '@/components/receiving/expiry-exception'
@@ -141,6 +142,7 @@ export function ReceiveWizard({ data, adapter, onReceived, onError, delivery = n
   const [invoiceBarcode, setInvoiceBarcode] = useState('')
   const [invoiceScanNotice, setInvoiceScanNotice] = useState<string | null>(null)
   const [lineDialogOpen, setLineDialogOpen] = useState(false)
+  const [lotPickerOpen, setLotPickerOpen] = useState(false)
   const [scanResetKey, setScanResetKey] = useState(0)
   const lineDialogRef = useRef<HTMLDivElement | null>(null)
   const [evidence, setEvidence] = useState<InvoiceEvidenceImage | null>(null)
@@ -186,9 +188,13 @@ export function ReceiveWizard({ data, adapter, onReceived, onError, delivery = n
   const itemAutoSelectedFromScan = Boolean(editor.scan?.matchedItemId && editor.scan.matchedItemId === editor.itemId)
   const confirmedLines = useMemo(() => data.receipts.filter((receipt) => receipt.status === 'confirmed').flatMap((receipt) => receipt.lines), [data.receipts])
 
-  const liveCompliance = torExpiryCompliance(editor.expiryDate || null, receivedDate)
+  const existingLot = selectedItem?.trackLot ? findReceivingLot(data.lots, editor.itemId, editor.lotNumber) : undefined
+  const lotOptions = useMemo(() => searchReceivingLots(data.lots, editor.itemId, editor.lotNumber), [data.lots, editor.itemId, editor.lotNumber])
+  const effectiveExpiry = editor.expiryDate || (selectedItem?.trackExpiry ? existingLot?.expiryDate ?? '' : '')
+  const existingExpiryMismatch = Boolean(existingLot && selectedItem?.trackExpiry && (existingLot.expiryDate ?? '') !== effectiveExpiry)
+  const liveCompliance = torExpiryCompliance(effectiveExpiry || null, receivedDate)
   const lotMismatch = Boolean(editor.scan?.lot && editor.lotNumber.trim() !== editor.scan.lot)
-  const expiryMismatch = Boolean(editor.scan?.expiry && editor.expiryDate !== editor.scan.expiry)
+  const expiryMismatch = Boolean(editor.scan?.expiry && effectiveExpiry !== editor.scan.expiry)
   const itemMismatch = Boolean(editor.scan?.matchedItemId && editor.itemId && editor.scan.matchedItemId !== editor.itemId)
 
   function patchEditor(next: Partial<EditorState>) {
@@ -267,7 +273,8 @@ export function ReceiveWizard({ data, adapter, onReceived, onError, delivery = n
     if (!editor.itemId || !selectedItem) return setLineError('กรุณาเลือก Item / Catalog-REF จาก Item Master — แตะสินค้าที่พบในผลค้นหาเพื่อยืนยันการเลือก')
     if (!editor.locationId) return setLineError('กรุณาเลือก location')
     if (selectedItem.trackLot && !editor.lotNumber.trim()) return setLineError('กรุณาระบุ Lot')
-    if (selectedItem.trackExpiry && !editor.expiryDate) return setLineError('กรุณาระบุวันหมดอายุ')
+    if (existingExpiryMismatch) return setLineError('วันหมดอายุไม่ตรงกับ Lot เดิมในระบบ กรุณาตรวจสอบฉลากก่อนรับเข้า')
+    if (selectedItem.trackExpiry && !effectiveExpiry) return setLineError('กรุณาระบุวันหมดอายุ')
     if (!editor.receivedQty.trim() || !Number.isFinite(qty) || qty <= 0) return setLineError('กรุณาระบุจำนวนที่ได้รับจริง (มากกว่า 0)')
     if (itemMismatch) return setLineError('GTIN ของ package ผูกกับ Item อื่น — ตรวจสอบ Item หรือสแกนใหม่')
     if (lotMismatch || expiryMismatch) return setLineError('Lot/Expiry ไม่ตรงกับ barcode — แก้ให้ตรง หรือกด “ล้างข้อมูล barcode”')
@@ -293,16 +300,17 @@ export function ReceiveWizard({ data, adapter, onReceived, onError, delivery = n
       expectedQty: invoiceLine?.expectedQty ?? importedLot?.lot.quantity ?? null,
       locationId: editor.locationId,
       lotNumber: selectedItem.trackLot ? editor.lotNumber.trim() : '',
-      expiryDate: selectedItem.trackExpiry ? editor.expiryDate : '',
+      expiryDate: selectedItem.trackExpiry ? effectiveExpiry : '',
       receivedQty: qty,
       scan: editor.scan,
       compliance: liveCompliance,
-      remainingShelfLifeDays: remainingShelfLife(editor.expiryDate || null, receivedDate),
+      remainingShelfLifeDays: remainingShelfLife(effectiveExpiry || null, receivedDate),
       receiptDecision: liveCompliance === 'not_compliant' ? 'accepted_with_justification' : 'accepted',
       acceptanceReasonCode: liveCompliance === 'not_compliant' ? editor.acceptanceReasonCode : null,
       acceptanceReasonNote: liveCompliance === 'not_compliant' ? editor.acceptanceReasonNote : null,
     }])
     setEditor(blankEditor(editor.locationId))
+    setLotPickerOpen(false)
     setLineDialogOpen(false)
     setScanResetKey((current) => current + 1)
   }
@@ -376,6 +384,8 @@ export function ReceiveWizard({ data, adapter, onReceived, onError, delivery = n
     const item = data.items.find((candidate) => candidate.id === itemId)
     const compliance = torExpiryCompliance(entry.lot.expiry, receivedDate)
     if (!item || (item.trackExpiry && compliance === 'not_compliant')) return
+    const knownLot = item.trackLot ? findReceivingLot(data.lots, itemId, entry.lot.lot) : undefined
+    if (knownLot && item.trackExpiry && knownLot.expiryDate !== entry.lot.expiry) { openImported(lotKey); return }
     lineKeySeed.current += 1
     const key = `line-${lineKeySeed.current}`
     setLines((current) => [...current, {
@@ -434,6 +444,7 @@ export function ReceiveWizard({ data, adapter, onReceived, onError, delivery = n
   function toSubmissionLines(): ReceiptLineInput[] {
     return lines.map((line, index) => {
       const item = data.items.find((candidate) => candidate.id === line.itemId)
+      const knownLot = item?.trackLot ? findReceivingLot(data.lots, line.itemId, line.lotNumber) : undefined
       return {
         lineNo: index + 1,
         invoiceLineId: line.invoiceLineId,
@@ -441,7 +452,8 @@ export function ReceiveWizard({ data, adapter, onReceived, onError, delivery = n
         locationId: line.locationId,
         lotNumber: line.lotNumber || null,
         expiryDate: line.expiryDate || null,
-        lotMode: item?.trackLot ? 'new' : 'not_tracked',
+        stockLotId: knownLot?.id ?? null,
+        lotMode: item?.trackLot ? knownLot ? 'existing' : 'new' : 'not_tracked',
         expectedQty: line.expectedQty,
         receivedQty: line.receivedQty,
         barcodeRaw: line.scan?.raw ?? null,
@@ -587,14 +599,22 @@ export function ReceiveWizard({ data, adapter, onReceived, onError, delivery = n
       </div>
       {selectedInvoice ? <Field label="รายการในใบส่งของ"><Select value={editor.invoiceLineId} onChange={(event) => chooseInvoiceLine(event.target.value)}><option value="">เลือกรายการ</option>{selectedInvoice.lines.filter((line) => line.closureState !== 'cancelled').map((line) => <option key={line.id} value={line.id}>#{line.lineNo} · {line.catalogNoText ?? line.descriptionText ?? 'ไม่มีรายละเอียด'} · expected {line.expectedQty}</option>)}</Select></Field> : null}
       <div className="grid gap-3 sm:grid-cols-3">
-        <Field label={`Lot${selectedItem && !selectedItem.trackLot ? ' (ไม่ติดตาม)' : ''}`}><Input value={editor.lotNumber} onChange={(event) => patchEditor({ lotNumber: event.target.value })} disabled={busy || Boolean(selectedItem && !selectedItem.trackLot)} className={`mono ${lotMismatch ? 'border-[#d9534f]' : ''}`} autoCapitalize="characters" /></Field>
-        <Field label={`วันหมดอายุ${selectedItem && !selectedItem.trackExpiry ? ' (ไม่ติดตาม)' : ''}`}><Input type="date" value={editor.expiryDate} onChange={(event) => patchEditor({ expiryDate: event.target.value })} disabled={busy || Boolean(selectedItem && !selectedItem.trackExpiry)} className={expiryMismatch ? 'border-[#d9534f]' : ''} /></Field>
+        <Field label={`Lot${selectedItem && !selectedItem.trackLot ? ' (ไม่ติดตาม)' : ''}`}>
+          <div className="flex gap-1">
+            <Input value={editor.lotNumber} onChange={(event) => { patchEditor({ lotNumber: event.target.value }); setLotPickerOpen(true) }} onFocus={() => setLotPickerOpen(true)} disabled={busy || Boolean(selectedItem && !selectedItem.trackLot)} className={`mono min-w-0 ${lotMismatch ? 'border-[#d9534f]' : ''}`} autoCapitalize="characters" placeholder="ค้นหา / กรอก Lot" />
+            <button type="button" aria-label="แสดง Lot เดิมทั้งหมด" aria-expanded={lotPickerOpen} disabled={busy || !selectedItem?.trackLot} onClick={() => setLotPickerOpen((open) => !open)} className="shrink-0 rounded-md border border-[#cfe1e2] px-2 text-[#58747d]">⌄</button>
+          </div>
+          {existingLot ? <p className="text-xs text-[#0b7f76]">Lot เดิมในระบบ</p> : null}
+        </Field>
+        <Field label={`วันหมดอายุ${selectedItem && !selectedItem.trackExpiry ? ' (ไม่ติดตาม)' : ''}`}><Input type="date" value={effectiveExpiry} onChange={(event) => patchEditor({ expiryDate: event.target.value })} disabled={busy || Boolean(selectedItem && !selectedItem.trackExpiry)} className={expiryMismatch ? 'border-[#d9534f]' : ''} /></Field>
         <Field label={`จำนวนที่ได้รับจริง *${selectedItem ? ` (${selectedItem.unit})` : ''}`}><Input type="number" inputMode="decimal" min="0.001" step="0.001" value={editor.receivedQty} onChange={(event) => patchEditor({ receivedQty: event.target.value })} disabled={busy} required /></Field>
       </div>
+      {lotPickerOpen && selectedItem?.trackLot ? <div className="space-y-1 rounded-md border border-[#cfe1e2] p-2"><div className="flex items-center justify-between"><p className="text-xs font-semibold text-[#58747d]">Lot เดิมของสินค้านี้</p><button type="button" className="text-xs text-[#58747d]" onClick={() => setLotPickerOpen(false)}>ปิด</button></div><div className="max-h-44 space-y-1 overflow-y-auto">{(lotOptions.length || !editor.lotNumber ? lotOptions : []).map((lot) => <button type="button" key={lot.id} disabled={busy} onClick={() => { patchEditor({ lotNumber: lot.lotNumber, expiryDate: editor.scan?.expiry ?? (editingImportKey ? editor.expiryDate : '') }); setLotPickerOpen(false) }} className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-[#eef5f4]"><span className="mono font-semibold">{lot.lotNumber}</span><span className="text-xs text-[#58747d]">Exp {lot.expiryDate ?? '—'}</span></button>)}</div>{!lotOptions.length ? <p className="px-2 text-xs text-[#58747d]">ไม่พบ Lot ที่ตรงกัน — กรอก Lot ใหม่ได้</p> : null}<p className="px-2 text-xs text-[#58747d]">พิมพ์ค้นหาหรือกรอก Lot ใหม่ในช่อง Lot</p></div> : null}
+      {existingExpiryMismatch ? <p className="text-xs font-semibold text-[#a83541]">วันหมดอายุไม่ตรงกับ Lot เดิม ({existingLot?.expiryDate ?? '—'}) — ตรวจสอบก่อนเพิ่มรายการ</p> : null}
       {lotMismatch || expiryMismatch ? <p className="text-xs font-semibold text-[#a83541]">Lot/Expiry ที่แก้ไม่ตรงกับ barcode</p> : null}
       <Field label="Location"><Select value={editor.locationId} onChange={(event) => patchEditor({ locationId: event.target.value })}><option value="">เลือก location</option>{activeLocations.map((location) => <option key={location.id} value={location.id}>{location.code} · {location.name}</option>)}</Select></Field>
-      {editor.expiryDate ? <p className="text-xs"><StatusBadge tone={liveCompliance === 'compliant' ? 'accepted' : liveCompliance === 'not_compliant' ? 'warning' : 'neutral'} label={liveCompliance === 'compliant' ? '✓ ผ่านเกณฑ์ TOR (> 6 เดือน)' : liveCompliance === 'not_compliant' ? '⚠ ไม่ผ่าน TOR' : 'ไม่ประเมิน TOR'} /></p> : null}
-      {liveCompliance === 'not_compliant' && editor.expiryDate ? <ExpiryException lineId="new-line" expiry={editor.expiryDate} received={receivedDate} enabled={data.policy.expiryExceptionEnabled} decision={editor.receiptDecision} reasonCode={editor.acceptanceReasonCode} reasonNote={editor.acceptanceReasonNote} onDecisionChange={(value) => patchEditor({ receiptDecision: value })} onReasonChange={(value) => patchEditor({ acceptanceReasonCode: value, receiptDecision: 'accepted_with_justification' })} onReasonNoteChange={(value) => patchEditor({ acceptanceReasonNote: value })} /> : null}
+      {effectiveExpiry ? <p className="text-xs"><StatusBadge tone={liveCompliance === 'compliant' ? 'accepted' : liveCompliance === 'not_compliant' ? 'warning' : 'neutral'} label={liveCompliance === 'compliant' ? '✓ ผ่านเกณฑ์ TOR (> 6 เดือน)' : liveCompliance === 'not_compliant' ? '⚠ ไม่ผ่าน TOR' : 'ไม่ประเมิน TOR'} /></p> : null}
+      {liveCompliance === 'not_compliant' && effectiveExpiry ? <ExpiryException lineId="new-line" expiry={effectiveExpiry} received={receivedDate} enabled={data.policy.expiryExceptionEnabled} decision={editor.receiptDecision} reasonCode={editor.acceptanceReasonCode} reasonNote={editor.acceptanceReasonNote} onDecisionChange={(value) => patchEditor({ receiptDecision: value })} onReasonChange={(value) => patchEditor({ acceptanceReasonCode: value, receiptDecision: 'accepted_with_justification' })} onReasonNoteChange={(value) => patchEditor({ acceptanceReasonNote: value })} /> : null}
       {lineError ? <Notice tone="danger">{lineError}</Notice> : null}
 
           </div>
