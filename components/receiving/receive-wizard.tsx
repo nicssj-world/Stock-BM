@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, ClipboardCheck, FileText, PackagePlus, ScanLine, Trash2, X } from 'lucide-react'
 import { remainingShelfLife, torExpiryCompliance } from '@/lib/bm/shelf-life'
-import { todayBangkok } from '@/lib/bm/rules'
+import { todayBangkok, isLotExpired } from '@/lib/bm/rules'
 import type { ReceiptLineInput } from '@/lib/receiving/api-schemas'
 import { receiptQuantitySummary } from '@/lib/receiving/assessment'
 import { cumulativeReceived } from '@/lib/receiving/rules'
@@ -189,7 +189,7 @@ export function ReceiveWizard({ data, adapter, onReceived, onError, delivery = n
   const confirmedLines = useMemo(() => data.receipts.filter((receipt) => receipt.status === 'confirmed').flatMap((receipt) => receipt.lines), [data.receipts])
 
   const existingLot = selectedItem?.trackLot ? findReceivingLot(data.lots, editor.itemId, editor.lotNumber) : undefined
-  const lotOptions = useMemo(() => searchReceivingLots(data.lots, editor.itemId, editor.lotNumber), [data.lots, editor.itemId, editor.lotNumber])
+  const lotOptions = useMemo(() => searchReceivingLots(data.lots, editor.itemId, editor.lotNumber, receivedDate), [data.lots, editor.itemId, editor.lotNumber, receivedDate])
   const effectiveExpiry = editor.expiryDate || (selectedItem?.trackExpiry ? existingLot?.expiryDate ?? '' : '')
   const existingExpiryMismatch = Boolean(existingLot && selectedItem?.trackExpiry && (existingLot.expiryDate ?? '') !== effectiveExpiry)
   const liveCompliance = torExpiryCompliance(effectiveExpiry || null, receivedDate)
@@ -273,6 +273,7 @@ export function ReceiveWizard({ data, adapter, onReceived, onError, delivery = n
     if (!editor.itemId || !selectedItem) return setLineError('กรุณาเลือก Item / Catalog-REF จาก Item Master — แตะสินค้าที่พบในผลค้นหาเพื่อยืนยันการเลือก')
     if (!editor.locationId) return setLineError('กรุณาเลือก location')
     if (selectedItem.trackLot && !editor.lotNumber.trim()) return setLineError('กรุณาระบุ Lot')
+    if (isLotExpired(effectiveExpiry, receivedDate)) return setLineError('สินค้าหมดอายุแล้ว ไม่สามารถรับเข้าได้')
     if (existingExpiryMismatch) return setLineError('วันหมดอายุไม่ตรงกับ Lot เดิมในระบบ กรุณาตรวจสอบฉลากก่อนรับเข้า')
     if (selectedItem.trackExpiry && !effectiveExpiry) return setLineError('กรุณาระบุวันหมดอายุ')
     if (!editor.receivedQty.trim() || !Number.isFinite(qty) || qty <= 0) return setLineError('กรุณาระบุจำนวนที่ได้รับจริง (มากกว่า 0)')
@@ -385,6 +386,7 @@ export function ReceiveWizard({ data, adapter, onReceived, onError, delivery = n
     const compliance = torExpiryCompliance(entry.lot.expiry, receivedDate)
     if (!item || (item.trackExpiry && compliance === 'not_compliant')) return
     const knownLot = item.trackLot ? findReceivingLot(data.lots, itemId, entry.lot.lot) : undefined
+    if (isLotExpired(entry.lot.expiry, receivedDate)) { openImported(lotKey); return }
     if (knownLot && item.trackExpiry && knownLot.expiryDate !== entry.lot.expiry) { openImported(lotKey); return }
     lineKeySeed.current += 1
     const key = `line-${lineKeySeed.current}`
