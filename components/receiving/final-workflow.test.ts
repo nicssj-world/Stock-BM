@@ -136,3 +136,34 @@ describe('existing lot integration', () => {
     expect(wizard).toContain('knownLot.expiryDate !== entry.lot.expiry')
   })
 })
+
+
+import '../../lib/bm/rules.test'
+
+describe('expired stock operational safeguards', () => {
+  it('keeps expired stock available for explicit write-off but hides it from normal inventory', () => {
+    const inventory = read('components/inventory-view.tsx')
+    const reports = read('components/reports-view.tsx')
+    expect(inventory).toContain("expiredOnly ? lot.expiryState === 'expired' && lot.totalOnHand > 0 : lot.expiryState !== 'expired'")
+    expect(inventory).toContain("expiredOnly={status === 'expired'}")
+    expect(reports).toContain('DiscardExpiredDialog')
+  })
+  it('does not allow ordinary issue and move requests to use an expired lot', () => {
+    const service = read('lib/server/stock.ts')
+    const issue = service.slice(service.indexOf('export async function issueStock'), service.indexOf('export async function moveStock'))
+    const move = service.slice(service.indexOf('export async function moveStock'), service.indexOf('export async function adjustStock'))
+    expect(issue).toContain('await assertOperationalLot(input.lotId)')
+    expect(issue).toContain('p_expired_confirmed: false')
+    expect(move).toContain('await assertOperationalLot(input.lotId)')
+    expect(service).toContain('await assertOperationalLot(line.lotId)')
+    expect(service).toContain('p_expired_confirmed: true')
+    expect(read('lib/server/hpv.ts')).toContain('isLotExpired(nullableString(lotRow?.expiry_date))')
+    expect(server).toContain("if (isLotExpired(expiry)) throw new HttpError(409")
+  })
+  it('blocks expired lot use in additional clinical selectors without deleting historical data', () => {
+    expect(read('components/iqc-view.tsx')).toContain('!isLotExpired(lot.expiryDate)')
+    expect(read('lib/server/iqc.ts')).toContain('isLotExpired(lot.expiryDate)')
+    expect(read('components/lot-verification-view.tsx')).toContain('if (isLotExpired(lot.expiryDate)) return false')
+    expect(read('lib/server/lotverif.ts')).toContain('await assertUnexpiredVerificationLots(input)')
+  })
+})
