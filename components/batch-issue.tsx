@@ -4,7 +4,7 @@ import { useRef, useState } from 'react'
 import Link from 'next/link'
 import { ArrowUpFromLine, Camera, ScanLine, Trash2, X } from 'lucide-react'
 import type { LotIssueContext } from '@/lib/bm/types'
-import { formatQuantity } from '@/lib/bm/rules'
+import { formatQuantity, isLotExpired } from '@/lib/bm/rules'
 import { useCameraScanner } from '@/components/camera-scanner'
 import { api, Button, Card, Field, Input, Notice, PageHeader, Select, Textarea } from '@/components/ui'
 
@@ -38,6 +38,7 @@ export function BatchIssue() {
     processingRef.current = true
     try {
       const { context } = await api<{ context: LotIssueContext }>('/api/stock/issue-context', { method: 'POST', body: JSON.stringify({ code: trimmed }) })
+      if (isLotExpired(context.expiryDate)) { setNotice({ tone: 'danger', text: 'Lot หมดอายุแล้ว ไม่สามารถเบิกได้' }); return }
       if (!context.balances.length) { setNotice({ tone: 'warning', text: `${context.itemCode} LOT ${context.lotNumber} ไม่มีของคงเหลือ` }); return }
       setLines((current) => {
         const existing = current.find((line) => line.ctx.lotId === context.lotId)
@@ -74,7 +75,7 @@ export function BatchIssue() {
     setLines((current) => current.filter((line) => line.key !== key))
   }
 
-  const canSubmit = lines.length > 0 && lines.every((line) => Number(line.quantity) > 0 && line.locationId)
+  const canSubmit = lines.length > 0 && lines.every((line) => Number(line.quantity) > 0 && line.locationId && !isLotExpired(line.ctx.expiryDate))
 
   async function submit() {
     if (!canSubmit) return
@@ -89,7 +90,7 @@ export function BatchIssue() {
           lotId: line.ctx.lotId,
           locationId: line.locationId,
           quantity: Number(line.quantity),
-          expiredConfirmed: line.ctx.expiryState === 'expired',
+          expiredConfirmed: false,
         })),
       }
       const { results } = await api<{ results: { lotId: string; ok: boolean; error?: string }[] }>('/api/stock/issues/batch', { method: 'POST', body: JSON.stringify(payload) })
