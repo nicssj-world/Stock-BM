@@ -60,6 +60,7 @@ export interface LotVerification {
 
 // Candidate lots to pick in the wizard (reagent lots from Stock, control lots from IQC).
 export interface LotOption {
+  expiryDate?: string | null
   id: string
   label: string
   subLabel: string | null
