@@ -19,7 +19,7 @@ import {
   SlidersHorizontal,
 } from 'lucide-react'
 import type { BmActor, StockItem, StockLot, StockTransaction, StockWorkspace } from '@/lib/bm/types'
-import { formatDate, formatDateTime, formatQuantity, suggestedUsableLot } from '@/lib/bm/rules'
+import { formatDate, formatDateTime, formatQuantity, suggestedUsableLot, isLotExpired } from '@/lib/bm/rules'
 import { api, Button, Card, Field, Input, Loading, Notice, PageHeader, Select, Textarea } from '@/components/ui'
 import { Pagination, usePagination } from '@/components/pagination'
 import { StockMetric, StockMetricStrip, StockModuleShell, StockPanelTitle } from '@/components/stock-module-shell'
@@ -323,7 +323,7 @@ function ReceiveForm({
   const lotSearchTerm = form.lotNumber.trim().toLowerCase()
   const suggestedLots = useMemo(() => {
     if (!item?.trackLot) return []
-    const lots = [...item.lots].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    const lots = item.lots.filter((lot) => !isLotExpired(lot.expiryDate)).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     const matchedLots = lotSearchTerm
       ? lots.filter((lot) => lot.lotNumber.toLowerCase().includes(lotSearchTerm))
       : lots
@@ -536,7 +536,7 @@ function IssueForm({
   onSaved: (stock: StockWorkspace) => void
   onError: (text: string) => void
 }) {
-  const stockedItems = items.filter((item) => item.lots.some((lot) => lot.balances.some((balance) => balance.onHand > 0)))
+  const stockedItems = items.map((item) => ({ ...item, lots: item.lots.filter((lot) => !isLotExpired(lot.expiryDate)) })).filter((item) => item.lots.some((lot) => lot.balances.some((balance) => balance.onHand > 0)))
   const firstItem = stockedItems[0]
   const firstLot = stockedItems.flatMap((item) => item.lots).find((lot) => lot.id === defaultLotId) ?? suggestedUsableLot(firstItem?.lots ?? []) ?? firstItem?.lots.find((lot) => lot.totalOnHand > 0)
   const firstQtyItem = stockedItems.find((item) => item.id === firstLot?.itemId) ?? firstItem
@@ -576,12 +576,12 @@ function IssueForm({
   async function submit(event: React.FormEvent) {
     event.preventDefault()
     if (busy || !lot || !balance || !canSave) return
-    if (lot.expiryState === 'expired' && !window.confirm(`Lot ${lot.lotNumber} หมดอายุแล้ว ยืนยันการตัด stock?`)) return
+    if (isLotExpired(lot.expiryDate)) return onError('Lot หมดอายุแล้ว กรุณาตัดทิ้งผ่านหน้ารายงานสินค้าหมดอายุ')
     setBusy(true)
     try {
       const result = await api<{ stock: StockWorkspace }>('/api/stock/issues', {
         method: 'POST',
-        body: JSON.stringify({ ...form, purpose: form.purpose.trim() || null, quantity: Number(form.quantity), expiredConfirmed: lot.expiryState === 'expired' }),
+        body: JSON.stringify({ ...form, purpose: form.purpose.trim() || null, quantity: Number(form.quantity), expiredConfirmed: false }),
       })
       rememberStoredValue(LAST_ISSUE_QUANTITY_KEY, form.quantity)
       rememberStoredValue(LAST_ISSUE_PURPOSE_KEY, form.purpose)
@@ -710,7 +710,7 @@ function MoveForm({
   onSaved: (stock: StockWorkspace) => void
   onError: (text: string) => void
 }) {
-  const stockedItems = items.filter((item) => item.lots.some((lot) => lot.balances.some((balance) => balance.onHand > 0)))
+  const stockedItems = items.map((item) => ({ ...item, lots: item.lots.filter((lot) => !isLotExpired(lot.expiryDate)) })).filter((item) => item.lots.some((lot) => lot.balances.some((balance) => balance.onHand > 0)))
   const firstLot = stockedItems.flatMap((item) => item.lots).find((lot) => lot.id === defaultLotId) ?? stockedItems[0]?.lots.find((lot) => lot.totalOnHand > 0)
   const [form, setForm] = useState({ itemId: firstLot?.itemId ?? stockedItems[0]?.id ?? '', lotId: firstLot?.id ?? '', fromLocationId: defaultLocationId ?? firstLot?.balances[0]?.locationId ?? '', toLocationId: '', quantity: '', reference: '', note: '' })
   const [busy, setBusy] = useState(false)
