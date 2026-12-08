@@ -1,5 +1,6 @@
 import 'server-only'
 
+import { isLotExpired } from '@/lib/bm/rules'
 import type { BmActor } from '@/lib/bm/types'
 import { remainingShelfLife, torExpiryCompliance } from '@/lib/bm/shelf-life'
 import type {
@@ -627,6 +628,7 @@ export async function confirmReceipt(id: string, actor: BmActor) {
   for (const line of (lines ?? []) as RecordRow[]) {
     const expiry = nullableString(line.expiry_date)
     const received = asString((receipt as RecordRow).received_date)
+    if (isLotExpired(expiry)) throw new HttpError(409, 'สินค้าหมดอายุแล้ว ไม่สามารถรับเข้าได้')
     const compliance = torExpiryCompliance(expiry, received)
     if (compliance !== asString(line.tor_expiry_compliance)) {
       throw new HttpError(400, 'ข้อมูล TOR ในรายการรับเข้าไม่ตรงกับการคำนวณจากวันรับและวันหมดอายุ')
