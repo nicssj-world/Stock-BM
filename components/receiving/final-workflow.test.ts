@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import '../../lib/receiving/existing-lots.test'
+import './expiry-exception.test'
 
 const read = (path: string) => readFileSync(join(process.cwd(), path), 'utf8')
 const wizard = read('components/receiving/receive-wizard.tsx')
