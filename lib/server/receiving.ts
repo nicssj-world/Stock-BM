@@ -199,10 +199,31 @@ function toReceipt(row: RecordRow, lines: ReceiptLine[]): Receipt {
   }
 }
 
+/** Fetch canonical lot identities, not balance rows: zero-stock lots remain selectable. */
+async function listReceivingLots(): Promise<NonNullable<ReceivingWorkspace['lots']>> {
+  const admin = getAdminClient()
+  const lots: NonNullable<ReceivingWorkspace['lots']> = []
+  const pageSize = 500
+  for (let start = 0; ; start += pageSize) {
+    const { data, error } = await admin.from('bm_stock_lots')
+      .select('id,item_id,lot_number,expiry_date')
+      .order('id').range(start, start + pageSize - 1)
+    fail(error)
+    const rows = (data ?? []) as RecordRow[]
+    lots.push(...rows.map((row) => ({
+      id: asString(row.id),
+      itemId: asString(row.item_id),
+      lotNumber: asString(row.lot_number),
+      expiryDate: nullableString(row.expiry_date),
+    })))
+    if (rows.length < pageSize) return lots
+  }
+}
+
 export async function getReceivingWorkspace(_actor: BmActor): Promise<ReceivingWorkspace> {
   const policy = await assertReceivingEnabled()
   const admin = getAdminClient()
-  const [vendors, { data: invoiceData, error: invoiceError }, { data: invoiceLineData, error: invoiceLineError }, { data: receiptData, error: receiptError }, { data: receiptLineData, error: receiptLineError }, { data: itemData, error: itemError }, { data: locationData, error: locationError }, { data: assessmentData, error: assessmentError }, supplierCodes] = await Promise.all([
+  const [vendors, { data: invoiceData, error: invoiceError }, { data: invoiceLineData, error: invoiceLineError }, { data: receiptData, error: receiptError }, { data: receiptLineData, error: receiptLineError }, { data: itemData, error: itemError }, { data: locationData, error: locationError }, { data: assessmentData, error: assessmentError }, supplierCodes, lots] = await Promise.all([
     listVendors(),
     admin.from('bm_invoices').select('*').order('created_at', { ascending: false }),
     admin.from('bm_invoice_lines').select('*').order('sort_order').order('line_no'),
@@ -212,6 +233,7 @@ export async function getReceivingWorkspace(_actor: BmActor): Promise<ReceivingW
     admin.from('bm_stock_locations').select('id,code,name,is_active').eq('is_active', true).order('code'),
     admin.from('bm_receipt_assessments').select('*').order('created_at', { ascending: false }),
     listSupplierCodes(),
+    listReceivingLots(),
   ])
   fail(invoiceError)
   fail(invoiceLineError)
@@ -239,6 +261,7 @@ export async function getReceivingWorkspace(_actor: BmActor): Promise<ReceivingW
     locations: ((locationData ?? []) as RecordRow[]).map((row) => ({ id: asString(row.id), code: asString(row.code), name: asString(row.name), isActive: Boolean(row.is_active) })),
     assessments: ((assessmentData ?? []) as RecordRow[]).map(toAssessment),
     supplierCodes,
+    lots,
     policy,
   }
 }

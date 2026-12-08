@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import '../../lib/receiving/existing-lots.test'
 
 const read = (path: string) => readFileSync(join(process.cwd(), path), 'utf8')
 const wizard = read('components/receiving/receive-wizard.tsx')
@@ -116,5 +117,22 @@ describe('Receipt Assessment popup', () => {
     expect(fn).toContain("v_receipt.status <> 'confirmed'")
     expect(fn).toContain("v_a.status <> 'pending'")
     expect(fn).not.toMatch(/bm_stock_transactions|bm_stock_lots|receive_bm_stock/)
+  })
+})
+
+
+describe('existing lot integration', () => {
+  it('loads all lot identities rather than only positive balances and resolves canonical IDs', () => {
+    expect(server).toContain("from('bm_stock_lots')")
+    expect(server).toContain(".order('id').range(start, start + pageSize - 1)")
+    expect(wizard).toContain('stockLotId: knownLot?.id ?? null')
+    expect(wizard).toContain("knownLot ? 'existing' : 'new'")
+  })
+  it('autofills expiry, refuses mismatches, and uses the same expiry in receipt and TOR validation', () => {
+    expect(wizard).toContain("const effectiveExpiry = editor.expiryDate ||")
+    expect(wizard).toContain('if (existingExpiryMismatch) return setLineError')
+    expect(wizard).toContain('torExpiryCompliance(effectiveExpiry || null, receivedDate)')
+    expect(wizard).toContain('expiryDate: selectedItem.trackExpiry ? effectiveExpiry')
+    expect(wizard).toContain('knownLot.expiryDate !== entry.lot.expiry')
   })
 })

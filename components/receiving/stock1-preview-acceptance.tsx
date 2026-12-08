@@ -68,7 +68,7 @@ const SAMPLE_PAYLOADS = [
 
 function receiptLine(receiptId: string, index: number, input: ReceiveSubmission['lines'][number]): ReceiptLine {
   return {
-    id: `${receiptId}-line-${index + 1}`, receiptId, lineNo: input.lineNo, invoiceLineId: input.invoiceLineId ?? null, stockItemId: input.stockItemId, stockLotId: null,
+    id: `${receiptId}-line-${index + 1}`, receiptId, lineNo: input.lineNo, invoiceLineId: input.invoiceLineId ?? null, stockItemId: input.stockItemId, stockLotId: input.stockLotId ?? null,
     lotNumber: input.lotNumber ?? null, expiryDate: input.expiryDate ?? null, lotMode: input.lotMode ?? 'new', locationId: input.locationId, expectedQty: input.expectedQty ?? null, receivedQty: input.receivedQty,
     barcodeRaw: input.barcodeRaw ?? null, barcodeSymbology: input.barcodeSymbology ?? null, barcodeStandard: input.barcodeStandard ?? null, barcodeGtin: input.barcodeGtin ?? null, barcodeLot: input.barcodeLot ?? null, barcodeExpiry: input.barcodeExpiry ?? null,
     barcodeAdditionalProductId: input.barcodeAdditionalProductId ?? null, barcodeManufactureDate: input.barcodeManufactureDate ?? null, barcodeBestBefore: input.barcodeBestBefore ?? null, barcodeSerial: input.barcodeSerial ?? null,
@@ -93,6 +93,7 @@ export function Stock1PreviewAcceptance() {
     invoices: [PREVIEW_INVOICE],
     receipts,
     items: PREVIEW_ITEMS,
+    lots: [{ id: 'preview-lot-1', itemId: 'preview-item-tpuc3', lotNumber: '94146701', expiryDate: '2027-05-31' }],
     locations: PREVIEW_LOCATIONS,
     assessments,
     supplierCodes: [],

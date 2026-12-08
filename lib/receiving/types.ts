@@ -177,7 +177,16 @@ export interface SupplierItemCode {
   reviewNote: string | null
 }
 
+export interface ReceivingLot {
+  id: string
+  itemId: string
+  lotNumber: string
+  expiryDate: string | null
+}
+
 export interface ReceivingWorkspace {
+  /** All existing stock lots, including lots with zero balance. */
+  lots?: ReceivingLot[]
   vendors: Vendor[]
   invoices: Invoice[]
   receipts: Receipt[]
