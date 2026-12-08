@@ -538,7 +538,7 @@ function IssueForm({
 }) {
   const stockedItems = items.map((item) => ({ ...item, lots: item.lots.filter((lot) => !isLotExpired(lot.expiryDate)) })).filter((item) => item.lots.some((lot) => lot.balances.some((balance) => balance.onHand > 0)))
   const firstItem = stockedItems[0]
-  const firstLot = stockedItems.flatMap((item) => item.lots).find((lot) => lot.id === defaultLotId) ?? suggestedUsableLot(firstItem?.lots ?? []) ?? firstItem?.lots.find((lot) => lot.totalOnHand > 0)
+  const firstLot = defaultLotId ? stockedItems.flatMap((item) => item.lots).find((lot) => lot.id === defaultLotId && lot.totalOnHand > 0) : suggestedUsableLot(firstItem?.lots ?? [])
   const firstQtyItem = stockedItems.find((item) => item.id === firstLot?.itemId) ?? firstItem
   const [form, setForm] = useState({
     itemId: firstLot?.itemId ?? firstItem?.id ?? '',
@@ -711,7 +711,7 @@ function MoveForm({
   onError: (text: string) => void
 }) {
   const stockedItems = items.map((item) => ({ ...item, lots: item.lots.filter((lot) => !isLotExpired(lot.expiryDate)) })).filter((item) => item.lots.some((lot) => lot.balances.some((balance) => balance.onHand > 0)))
-  const firstLot = stockedItems.flatMap((item) => item.lots).find((lot) => lot.id === defaultLotId) ?? stockedItems[0]?.lots.find((lot) => lot.totalOnHand > 0)
+  const firstLot = defaultLotId ? stockedItems.flatMap((item) => item.lots).find((lot) => lot.id === defaultLotId && lot.totalOnHand > 0) : stockedItems[0]?.lots.find((lot) => lot.totalOnHand > 0)
   const [form, setForm] = useState({ itemId: firstLot?.itemId ?? stockedItems[0]?.id ?? '', lotId: firstLot?.id ?? '', fromLocationId: defaultLocationId ?? firstLot?.balances[0]?.locationId ?? '', toLocationId: '', quantity: '', reference: '', note: '' })
   const [busy, setBusy] = useState(false)
   const item = stockedItems.find((candidate) => candidate.id === form.itemId)
@@ -723,6 +723,7 @@ function MoveForm({
 
   async function submit(event: React.FormEvent) {
     event.preventDefault()
+    if (busy || !lot || isLotExpired(lot.expiryDate) || !fromBalance) return onError('กรุณาเลือก Lot ที่ยังไม่หมดอายุและมีของคงเหลือ')
     setBusy(true)
     try {
       const result = await api<{ stock: StockWorkspace }>('/api/stock/moves', { method: 'POST', body: JSON.stringify({ ...form, quantity: Number(form.quantity) }) })
