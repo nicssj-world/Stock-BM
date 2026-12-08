@@ -46,7 +46,7 @@ import { sigmaRating, sixSigma, teaPercent } from '@/lib/iqc/sixsigma'
 import { combinedRelative, divisorFor, expandedRelative, pooledRsd, relativeStandardUncertainty, standardUncertainty } from '@/lib/iqc/uncertainty'
 import type { BmActor } from '@/lib/bm/types'
 import { canUsePortalEquipmentStatus, normalizePortalEquipmentStatus } from '@/lib/equipment/portal-reference-status'
-import { bangkokDateKey, todayBangkok } from '@/lib/bm/rules'
+import { bangkokDateKey, todayBangkok, isLotExpired } from '@/lib/bm/rules'
 import { writeAudit } from '@/lib/server/audit'
 import { deleteEntityAttachments } from '@/lib/server/attachments'
 import { HttpError } from '@/lib/server/errors'
@@ -1440,6 +1440,7 @@ export async function createControlLot(input: {
 }, actor: BmActor) {
   assertAdmin(actor)
   const stockLot = input.stockLotId ? (await stockLotLabels([input.stockLotId])).get(input.stockLotId) : undefined
+  if (stockLot && isLotExpired(stockLot.expiryDate)) throw new HttpError(409, 'Stock lot หมดอายุแล้ว ไม่สามารถสร้าง Control lot ใหม่ได้')
   const { data, error } = await getAdminClient().from('iqc_control_lots').insert({
     control_material_id: input.controlMaterialId,
     lot_number: stockLot?.lotNumber ?? input.lotNumber.trim(),
@@ -1860,7 +1861,7 @@ export async function createRun(input: {
   const admin = getAdminClient()
   const consumableStockLots = await stockLotLabels((input.consumables ?? []).map((consumable) => consumable.stockLotId ?? ''))
   for (const lot of consumableStockLots.values()) {
-    if (lot.expiryDate && lot.expiryDate < todayBangkok()) throw new HttpError(409, `Stock lot ${lot.lotNumber} หมดอายุแล้ว ไม่สามารถใช้กับ IQC run ใหม่ได้`)
+    if (isLotExpired(lot.expiryDate)) throw new HttpError(409, `Stock lot ${lot.lotNumber} หมดอายุแล้ว ไม่สามารถใช้กับ IQC run ใหม่ได้`)
   }
 
   await assertUsableControlLots(lotIds)
