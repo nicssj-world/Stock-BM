@@ -20,7 +20,7 @@ import type {
   HpvStorageBox,
   HpvWorkspace,
 } from '@/lib/hpv/types'
-import { todayBangkok } from '@/lib/bm/rules'
+import { todayBangkok, isLotExpired } from '@/lib/bm/rules'
 import { writeAudit } from '@/lib/server/audit'
 import { deleteEntityAttachments, uploadAttachment } from '@/lib/server/attachments'
 import { HttpError } from '@/lib/server/errors'
@@ -498,7 +498,7 @@ export async function createHpvDistribution(input: {
   if (new Set(lotIds).size !== lotIds.length) throw new HttpError(400, 'เลือก lot ซ้ำในชุดเดียวกันไม่ได้')
   const { data: lotRowsData, error: lotError } = await admin
     .from('bm_stock_lots')
-    .select('id,item_id,bm_stock_items(is_hpv,is_active,hpv_self_collected,hpv_clinician_collected)')
+    .select('id,item_id,expiry_date,bm_stock_items(is_hpv,is_active,hpv_self_collected,hpv_clinician_collected)')
     .in('id', lotIds)
   fail(lotError)
   const lotRows = (lotRowsData ?? []) as RecordRow[]
@@ -511,6 +511,7 @@ export async function createHpvDistribution(input: {
     const lotRow = lotById.get(line.lotId)
     const itemRow = (lotRow?.bm_stock_items as RecordRow | null) ?? null
     const itemId = asString(lotRow?.item_id)
+    if (isLotExpired(nullableString(lotRow?.expiry_date))) throw new HttpError(409, 'Lot หมดอายุแล้ว ไม่สามารถแจกจ่ายชุด HPV ได้')
     if (!itemRow?.is_active) throw new HttpError(400, 'Active stock item not found')
     if (!itemRow.is_hpv) throw new HttpError(400, 'เลือกได้เฉพาะ Stock item ที่เชื่อมกับ HPV Genotype')
     if (input.kitType === 'self_collected' && !itemRow.hpv_self_collected) throw new HttpError(400, 'Stock item นี้ไม่ได้เชื่อมกับ HPV Self-collected')

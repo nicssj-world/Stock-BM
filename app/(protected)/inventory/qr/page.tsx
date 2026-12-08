@@ -11,7 +11,7 @@ export default async function InventoryQrPage() {
     .filter((item) => item.isActive)
     .flatMap((item) =>
       item.lots
-        .filter((lot) => lot.totalOnHand > 0)
+        .filter((lot) => lot.totalOnHand > 0 && lot.expiryState !== 'expired')
         .map((lot) => ({ token: lot.internalQrToken, itemCode: item.itemCode, itemName: item.name, lotNumber: lot.lotNumber, expiryDate: lot.expiryDate })),
     )
 

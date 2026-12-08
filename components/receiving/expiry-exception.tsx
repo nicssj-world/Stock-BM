@@ -6,11 +6,11 @@ import type { AcceptanceReasonCode, ReceiptDecision } from '@/lib/receiving/type
 import { Notice } from '@/components/ui'
 
 const reasons: Array<{ value: AcceptanceReasonCode; label: string }> = [
-  { value: 'urgent_need', label: 'มีความจำเป็นเร่งด่วนในการใช้งาน → urgent_need' },
-  { value: 'consume_before_expiry', label: 'คาดว่าสามารถใช้หมดก่อนวันหมดอายุ → consume_before_expiry' },
-  { value: 'no_alternative', label: 'ไม่มีสินค้าทดแทน / ผู้ขายไม่มี Lot ที่อายุยาวกว่า → no_alternative' },
-  { value: 'approved_by_authority', label: 'ได้รับการยืนยัน/อนุมัติให้รับสินค้า → approved_by_authority' },
-  { value: 'other', label: 'อื่น ๆ __________________ → other (note required)' },
+  { value: 'urgent_need', label: 'มีความจำเป็นเร่งด่วนในการใช้งาน' },
+  { value: 'consume_before_expiry', label: 'คาดว่าสามารถใช้หมดก่อนวันหมดอายุ' },
+  { value: 'no_alternative', label: 'ไม่มีสินค้าทดแทน / ผู้ขายไม่มี Lot ที่อายุยาวกว่า' },
+  { value: 'approved_by_authority', label: 'ได้รับการยืนยัน/อนุมัติให้รับสินค้า' },
+  { value: 'other', label: 'อื่น ๆ (ระบุหมายเหตุ)' },
 ]
 
 function monthDayBreakdown(expiry: string, received: string) {
@@ -48,8 +48,8 @@ export function ExpiryException({
   const { months, days } = monthDayBreakdown(expiry, received)
   return (
     <div className="mt-3 space-y-3 rounded-md border border-[#efc7cc] bg-[#fff5f6] p-3 text-sm text-[#7f2935]">
-      <p className="font-bold">⚠ Expiry ไม่เป็นไปตามเงื่อนไข TOR</p>
-      <p>Expiry: {formatThaiDate(expiry)}</p>
+      <p className="font-bold">⚠ อายุคงเหลือไม่เป็นไปตามเงื่อนไข TOR</p>
+      <p>วันหมดอายุ: {formatThaiDate(expiry)}</p>
       <p>อายุคงเหลือ ณ วันรับ: {months} เดือน {days} วัน</p>
       <p>เกณฑ์ TOR: &gt; 6 เดือน</p>
       <fieldset disabled={saving} className="space-y-2">
@@ -69,11 +69,11 @@ export function ExpiryException({
         ))}
       </fieldset>
       <label className="block text-xs font-semibold">
-        หมายเหตุเพิ่มเติม {reasonCode === 'other' ? '*' : <span className="font-normal">[optional]</span>}
+        หมายเหตุเพิ่มเติม {reasonCode === 'other' ? '*' : <span className="font-normal">(ไม่บังคับ)</span>}
         <textarea value={reasonNote ?? ''} onChange={(event) => onReasonNoteChange(event.target.value)} className="mt-1 min-h-16 w-full rounded-md border border-[#e5b9bf] bg-white px-3 py-2 text-sm font-normal text-[#173d50]" />
       </label>
-      <p className="text-xs">หลักฐานประกอบ (ถ้ามี) <span className="font-semibold">[OPTIONAL — never blocks confirmation]</span></p>
-      {!enabled ? <Notice tone="danger">ยังไม่เปิดใช้งานการรับสินค้าที่ไม่ผ่านเกณฑ์ TOR — รออนุมัติผู้มีสิทธิ์ (P-01/P-02)</Notice> : null}
+      <p className="text-xs">หลักฐานประกอบ (ถ้ามี) <span className="font-semibold">(ไม่บังคับ)</span></p>
+      {!enabled ? <Notice tone="danger">นโยบายปัจจุบันยังไม่อนุญาตให้รับสินค้าที่ไม่ผ่านเกณฑ์ TOR</Notice> : null}
       <label className="flex items-center gap-2 border-t border-[#efc7cc] pt-2 text-xs font-semibold">
         <input type="checkbox" checked={decision === 'accepted_with_justification'} onChange={(event) => onDecisionChange(event.target.checked ? 'accepted_with_justification' : 'accepted')} className="accent-[#0b7f76]" />
         ยืนยันการยอมรับสินค้าโดยมีเหตุผลประกอบ

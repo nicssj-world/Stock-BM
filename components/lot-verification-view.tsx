@@ -8,7 +8,7 @@ import type { BmActor } from '@/lib/bm/types'
 import type { LotVerification, LotVerifParallelRow, LotVerifStatus, LotVerifWorkspace } from '@/lib/lotverif/types'
 import { calculateParallelComparison, defaultResultKind, measurementValues, QUALITATIVE_RESULTS } from '@/lib/lotverif/compare'
 import { LOTVERIF_METHOD_LABEL, LOTVERIF_STATUS_LABEL, parallelReasonLabel } from '@/lib/lotverif/labels'
-import { formatDate } from '@/lib/bm/rules'
+import { formatDate, isLotExpired } from '@/lib/bm/rules'
 import { api, Button, Card, Field, Input, Notice, PageHeader, Select, StatCard, StatusBadge, type StatusTone, Textarea } from '@/components/ui'
 import { AttachmentList } from '@/components/attachments'
 
@@ -196,6 +196,7 @@ function CreateForm({ data, onDone, onCancel }: { data: LotVerifWorkspace; onDon
   const isParallel = form.method === 'parallel-comparison'
   const analytes = data.analytes.filter((analyte) => analyte.dataType === 'quantitative' && analyte.instrumentIds.includes(form.instrumentId))
   const lots = (subjectKind === 'reagent-lot' ? data.reagentLots : data.controlLots).filter((lot) => {
+    if (isLotExpired(lot.expiryDate)) return false
     if (!form.instrumentId || !lot.instrumentIds.includes(form.instrumentId)) return false
     return subjectKind === 'reagent-lot' || !form.parallelAnalyteId || lot.analyteIds.includes(form.parallelAnalyteId)
   })

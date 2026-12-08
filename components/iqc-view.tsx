@@ -12,7 +12,7 @@ import { groupPlannedTestSets } from '@/lib/iqc/control-plan-scope'
 import { activeLotsAwaitingFirstResult } from '@/lib/iqc/lots-without-charts'
 import { chartNeedsAttention, isAwaitingBaselineData, VL_BASELINE_MIN_POINTS } from '@/lib/iqc/chart-attention'
 import { findNewRun, pickDefaultInstrumentId, readRememberedInstrumentId, rememberInstrumentId, worstRunStatus } from '@/lib/iqc/entry-defaults'
-import { formatDate, formatDateTime } from '@/lib/bm/rules'
+import { formatDate, formatDateTime, isLotExpired } from '@/lib/bm/rules'
 import { api, Button, Card, Field, Input, Notice, PageHeader, Select, StatCard, StatusBadge, Tabs, Textarea } from '@/components/ui'
 import { StructuredCorrectiveTab, type IqcCorrectiveContext } from '@/components/iqc-corrective-tab'
 import { LjChart } from '@/components/lj-chart'
@@ -1159,7 +1159,7 @@ function EnterTab({ data, onOk, onErr, onViewCharts, onStartCorrectiveAction }: 
     return plannedCd4 || selectedTestSetCd4 || enteredCd4
   }, [analyteById, rows, selectedControlPlans, selectedTestSetAnalyteIds])
   const availableStockLots = useMemo(
-    () => selectedEquipmentId ? data.stockLots.filter((lot) => lot.equipmentIds.includes(selectedEquipmentId)) : data.stockLots,
+    () => data.stockLots.filter((lot) => !isLotExpired(lot.expiryDate) && (!selectedEquipmentId || lot.equipmentIds.includes(selectedEquipmentId))),
     [data.stockLots, selectedEquipmentId],
   )
   const availableCd4TrucountLots = useMemo(

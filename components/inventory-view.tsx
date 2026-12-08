@@ -13,8 +13,8 @@ import { DiscardExpiredDialog } from '@/components/discard-expired-dialog'
 
 const INVENTORY_PAGE_SIZE = 8
 
-function isVisibleLot(lot: StockLot) {
-  return !(lot.totalOnHand === 0 && lot.expiryState === 'expired')
+function isVisibleLot(lot: StockLot, expiredOnly: boolean) {
+  return expiredOnly ? lot.expiryState === 'expired' && lot.totalOnHand > 0 : lot.expiryState !== 'expired'
 }
 
 export function InventoryView({ actor, initialData, defaultLocationId }: { actor: BmActor; initialData: StockWorkspace; defaultLocationId?: string }) {
@@ -108,6 +108,7 @@ export function InventoryView({ actor, initialData, defaultLocationId }: { actor
         </div>
         <MobileInventoryList
           items={pagedItems}
+          expiredOnly={status === 'expired'}
           selectedItemId={selectedItem?.id ?? ''}
           onSelect={(id) => {
             const item = visibleItems.find((candidate) => candidate.id === id)
@@ -136,10 +137,10 @@ export function InventoryView({ actor, initialData, defaultLocationId }: { actor
             {!visibleItems.length ? <p className="px-4 py-14 text-center text-sm text-[#91a4a9]">ไม่พบรายการ</p> : null}
             {visibleItems.length > INVENTORY_PAGE_SIZE ? <Pagination {...itemPagination} total={visibleItems.length} onChange={itemPagination.setPage} /> : null}
           </div>
-          <div className="xl:sticky xl:top-5 xl:max-h-[calc(100vh-2.5rem)] xl:self-start xl:overflow-y-auto"><StockDetail actor={actor} item={selectedItem} transactions={itemTransactions} locations={data.locations} onReverse={reverse} onLotAction={setActionLot} onEditLot={setEditLot} /></div>
+          <div className="xl:sticky xl:top-5 xl:max-h-[calc(100vh-2.5rem)] xl:self-start xl:overflow-y-auto"><StockDetail expiredOnly={status === 'expired'} actor={actor} item={selectedItem} transactions={itemTransactions} locations={data.locations} onReverse={reverse} onLotAction={setActionLot} onEditLot={setEditLot} /></div>
         </div>
       </Card>
-      {mobileDetailOpen && selectedItem ? <MobileItemDetailDrawer actor={actor} item={selectedItem} transactions={itemTransactions} locations={data.locations} onReverse={reverse} onLotAction={setActionLot} onEditLot={setEditLot} onClose={() => setMobileDetailOpen(false)} /> : null}
+      {mobileDetailOpen && selectedItem ? <MobileItemDetailDrawer expiredOnly={status === 'expired'} actor={actor} item={selectedItem} transactions={itemTransactions} locations={data.locations} onReverse={reverse} onLotAction={setActionLot} onEditLot={setEditLot} onClose={() => setMobileDetailOpen(false)} /> : null}
       {actionLot ? <LotActionSheet actor={actor} item={actionLot.item} lot={actionLot.lot} locations={data.locations} onEdit={() => { setEditLot(actionLot); setActionLot(null) }} onDiscard={() => { setDiscardLot(actionLot); setActionLot(null) }} onClose={() => setActionLot(null)} /> : null}
       {discardLot ? <DiscardExpiredDialog item={discardLot.item} lot={discardLot.lot} onClose={() => setDiscardLot(null)} onDone={(stock, text) => { setData(stock); setDiscardLot(null); setNotice({ tone: 'success', text }) }} /> : null}
       {editLot ? <LotEditDialog item={editLot.item} lot={editLot.lot} onClose={() => setEditLot(null)} onSaved={(stock) => { setData(stock); setEditLot(null); setNotice({ tone: 'success', text: 'แก้ไข Lot และวันหมดอายุทั้งระบบแล้ว' }) }} onError={(text) => setNotice({ tone: 'danger', text })} /> : null}
@@ -149,12 +150,14 @@ export function InventoryView({ actor, initialData, defaultLocationId }: { actor
 
 function MobileInventoryList({
   items,
+  expiredOnly,
   selectedItemId,
   onSelect,
   onLotAction,
   onOpenDetail,
 }: {
   items: StockItem[]
+  expiredOnly: boolean
   selectedItemId: string
   onSelect: (id: string) => void
   onLotAction: (value: { item: StockItem; lot: StockLot }) => void
@@ -181,7 +184,7 @@ function MobileInventoryList({
               <div className="border-t border-[#dce8e9] px-3 py-2">
                 <button type="button" onClick={onOpenDetail} className="mb-2 flex w-full items-center justify-between rounded-md border border-[#cfe2df] bg-[#f1faf8] px-3 py-2 text-left text-xs font-bold text-[#08766e]"><span>ดูรายละเอียด item</span><span>Lots · ledger · info</span></button>
                 <div className="grid gap-2">
-                  {item.lots.filter(isVisibleLot).map((lot) => (
+                  {item.lots.filter((lot) => isVisibleLot(lot, expiredOnly)).map((lot) => (
                     <button key={lot.id} type="button" onClick={() => onLotAction({ item, lot })} className="rounded-md border border-[#e1eaeb] bg-white px-3 py-2 text-left">
                       <div className="flex items-start justify-between gap-2">
                         <span className="min-w-0">
@@ -196,7 +199,7 @@ function MobileInventoryList({
                       </div>
                     </button>
                   ))}
-                  {!item.lots.filter(isVisibleLot).length ? <p className="rounded-md border border-dashed border-[#d5e2e3] px-3 py-5 text-center text-sm text-[#91a4a9]">ยังไม่มี Lot รับเข้า</p> : null}
+                  {!item.lots.filter((lot) => isVisibleLot(lot, expiredOnly)).length ? <p className="rounded-md border border-dashed border-[#d5e2e3] px-3 py-5 text-center text-sm text-[#91a4a9]">ยังไม่มี Lot รับเข้า</p> : null}
                 </div>
               </div>
             ) : null}
@@ -208,7 +211,7 @@ function MobileInventoryList({
   )
 }
 
-function StockDetail({ actor, item, transactions, locations, onReverse, onLotAction, onEditLot }: { actor: BmActor; item: StockItem | null; transactions: StockTransaction[]; locations: StockWorkspace['locations']; onReverse: (tx: StockTransaction) => void; onLotAction: (value: { item: StockItem; lot: StockLot }) => void; onEditLot: (value: { item: StockItem; lot: StockLot }) => void }) {
+function StockDetail({ expiredOnly, actor, item, transactions, locations, onReverse, onLotAction, onEditLot }: { expiredOnly: boolean; actor: BmActor; item: StockItem | null; transactions: StockTransaction[]; locations: StockWorkspace['locations']; onReverse: (tx: StockTransaction) => void; onLotAction: (value: { item: StockItem; lot: StockLot }) => void; onEditLot: (value: { item: StockItem; lot: StockLot }) => void }) {
   const ledgerPagination = usePagination(transactions.length, 15)
   const [tab, setTab] = useState<'lots' | 'movements' | 'info'>('lots')
   if (!item) return <div className="flex min-h-[520px] items-center justify-center p-8 text-center"><div><PackageSearch className="mx-auto size-10 text-[#b6c6c9]" /><p className="mt-3 text-sm text-[#82979d]">ยังไม่มีสินค้า / No items</p></div></div>
@@ -231,8 +234,8 @@ function StockDetail({ actor, item, transactions, locations, onReverse, onLotAct
     {tab === 'lots' ? <section className="px-4 py-4">
       <div className="flex items-center justify-between"><h3 className="font-bold text-[#173d50]">Lots / Location balances</h3><PackageCheck className="size-5 text-[#0b7f76]" /></div>
       <div className="mt-3 grid gap-2 sm:grid-cols-2">
-        {item.lots.filter(isVisibleLot).map((lot) => <LotCard key={lot.id} actor={actor} lot={lot} item={item} locations={locations} onLotAction={() => onLotAction({ item, lot })} onEditLot={() => onEditLot({ item, lot })} />)}
-        {!item.lots.filter(isVisibleLot).length ? <p className="col-span-full rounded-md border border-dashed border-[#d5e2e3] px-3 py-7 text-center text-sm text-[#91a4a9]">ยังไม่มี Lot รับเข้า</p> : null}
+        {item.lots.filter((lot) => isVisibleLot(lot, expiredOnly)).map((lot) => <LotCard key={lot.id} actor={actor} lot={lot} item={item} locations={locations} onLotAction={() => onLotAction({ item, lot })} onEditLot={() => onEditLot({ item, lot })} />)}
+        {!item.lots.filter((lot) => isVisibleLot(lot, expiredOnly)).length ? <p className="col-span-full rounded-md border border-dashed border-[#d5e2e3] px-3 py-7 text-center text-sm text-[#91a4a9]">ยังไม่มี Lot รับเข้า</p> : null}
       </div>
     </section> : null}
     {tab === 'movements' ? <section>
@@ -249,8 +252,8 @@ function StockDetail({ actor, item, transactions, locations, onReverse, onLotAct
   </div>
 }
 
-function MobileItemDetailDrawer({ actor, item, transactions, locations, onReverse, onLotAction, onEditLot, onClose }: { actor: BmActor; item: StockItem; transactions: StockTransaction[]; locations: StockWorkspace['locations']; onReverse: (transaction: StockTransaction) => void; onLotAction: (value: { item: StockItem; lot: StockLot }) => void; onEditLot: (value: { item: StockItem; lot: StockLot }) => void; onClose: () => void }) {
-  return <div className="fixed inset-0 z-50 bg-[#08242b]/45 p-2 xl:hidden" onClick={onClose}><div className="mx-auto flex h-full max-w-2xl flex-col overflow-hidden rounded-xl border border-[#cadcda] bg-white shadow-2xl" onClick={(event) => event.stopPropagation()}><div className="flex items-center justify-between border-b border-[#e0e9ea] bg-[#f7fcfb] px-4 py-3"><div><p className="text-[10px] font-bold tracking-[0.14em] text-[#0b7f76] uppercase">Item detail</p><p className="mono mt-0.5 text-xs font-bold text-[#315763]">{item.itemCode}</p></div><button type="button" onClick={onClose} className="flex size-10 items-center justify-center rounded-lg text-[#58747d] hover:bg-[#eaf5f3]" aria-label="ปิดรายละเอียด"><X className="size-5" /></button></div><div className="min-h-0 flex-1 overflow-y-auto"><StockDetail actor={actor} item={item} transactions={transactions} locations={locations} onReverse={onReverse} onLotAction={onLotAction} onEditLot={onEditLot} /></div></div></div>
+function MobileItemDetailDrawer({ expiredOnly, actor, item, transactions, locations, onReverse, onLotAction, onEditLot, onClose }: { expiredOnly: boolean; actor: BmActor; item: StockItem; transactions: StockTransaction[]; locations: StockWorkspace['locations']; onReverse: (transaction: StockTransaction) => void; onLotAction: (value: { item: StockItem; lot: StockLot }) => void; onEditLot: (value: { item: StockItem; lot: StockLot }) => void; onClose: () => void }) {
+  return <div className="fixed inset-0 z-50 bg-[#08242b]/45 p-2 xl:hidden" onClick={onClose}><div className="mx-auto flex h-full max-w-2xl flex-col overflow-hidden rounded-xl border border-[#cadcda] bg-white shadow-2xl" onClick={(event) => event.stopPropagation()}><div className="flex items-center justify-between border-b border-[#e0e9ea] bg-[#f7fcfb] px-4 py-3"><div><p className="text-[10px] font-bold tracking-[0.14em] text-[#0b7f76] uppercase">Item detail</p><p className="mono mt-0.5 text-xs font-bold text-[#315763]">{item.itemCode}</p></div><button type="button" onClick={onClose} className="flex size-10 items-center justify-center rounded-lg text-[#58747d] hover:bg-[#eaf5f3]" aria-label="ปิดรายละเอียด"><X className="size-5" /></button></div><div className="min-h-0 flex-1 overflow-y-auto"><StockDetail expiredOnly={expiredOnly} actor={actor} item={item} transactions={transactions} locations={locations} onReverse={onReverse} onLotAction={onLotAction} onEditLot={onEditLot} /></div></div></div>
 }
 
 function InfoLine({ label, value }: { label: string; value: string }) {
@@ -266,7 +269,7 @@ function LotCard({ actor, lot, item, locations, onLotAction, onEditLot }: { acto
     <div className="mt-2 flex flex-wrap gap-1">
       <Button variant="ghost" className="px-2 py-1 text-xs" onClick={onLotAction}><MoveRight className="size-3" /> Actions</Button>
       {actor.role === 'Admin' ? <Button variant="ghost" className="px-2 py-1 text-xs" onClick={onEditLot}><Pencil className="size-3" /> Edit Lot</Button> : null}
-      <Button variant="ghost" className="px-2 py-1 text-xs" onClick={() => printLotLabel(lot, item, locations.find((location) => location.id === lot.balances[0]?.locationId))}><Printer className="size-3" /> Label</Button>
+      <Button disabled={lot.expiryState === 'expired'} variant="ghost" className="px-2 py-1 text-xs" onClick={() => printLotLabel(lot, item, locations.find((location) => location.id === lot.balances[0]?.locationId))}><Printer className="size-3" /> Label</Button>
     </div>
   </div>
 }
@@ -297,10 +300,10 @@ function LotActionSheet({ actor, item, lot, locations, onEdit, onDiscard, onClos
         <div className="grid gap-2 p-3">
           {lot.expiryState === 'expired' && lot.totalOnHand > 0 ? <Button variant="danger" className="h-12 w-full" onClick={onDiscard}><Trash2 className="size-4" /> ตัดทิ้ง (หมดอายุ) ทั้ง lot</Button> : null}
           {actor.role === 'Admin' ? <Button variant="secondary" className="h-12 w-full" onClick={onEdit}><Pencil className="size-4" /> แก้ไข Lot / Expiry ทั้งระบบ</Button> : null}
-          <Button className="h-12 w-full" onClick={() => { window.location.href = issueHref }}><ArrowUpFromLine className="size-4" /> ตัด stock / Issue</Button>
-          <Button variant="secondary" className="h-12 w-full" onClick={() => { window.location.href = moveHref }}><MoveRight className="size-4" /> ย้ายที่ / Move</Button>
-          <Button variant="secondary" className="h-12 w-full" onClick={() => { window.location.href = `/movements?mode=receive&itemId=${item.id}` }}><ArrowDownToLine className="size-4" /> รับเพิ่ม / Receive more</Button>
-          <Button variant="ghost" className="h-11 w-full" onClick={() => printLotLabel(lot, item, firstLocation)}><Printer className="size-4" /> Print label</Button>
+          <Button disabled={lot.expiryState === 'expired'} className="h-12 w-full" onClick={() => { window.location.href = issueHref }}><ArrowUpFromLine className="size-4" /> ตัด stock / Issue</Button>
+          <Button disabled={lot.expiryState === 'expired'} variant="secondary" className="h-12 w-full" onClick={() => { window.location.href = moveHref }}><MoveRight className="size-4" /> ย้ายที่ / Move</Button>
+          <Button disabled={lot.expiryState === 'expired'} variant="secondary" className="h-12 w-full" onClick={() => { window.location.href = `/movements?mode=receive&itemId=${item.id}` }}><ArrowDownToLine className="size-4" /> รับเพิ่ม / Receive more</Button>
+          <Button disabled={lot.expiryState === 'expired'} variant="ghost" className="h-11 w-full" onClick={() => printLotLabel(lot, item, firstLocation)}><Printer className="size-4" /> Print label</Button>
         </div>
       </div>
     </div>

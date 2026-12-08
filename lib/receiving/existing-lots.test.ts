@@ -16,9 +16,14 @@ describe('existing receiving lot selection', () => {
     expect(findReceivingLot(lots, 'item-1', 'abc-123')).toBeUndefined()
   })
   it('searches partial identifiers case-insensitively, only for the selected item', () => {
-    expect(searchReceivingLots(lots, 'item-1', '669')).toEqual([lots[0]])
-    expect(searchReceivingLots(lots, 'item-1', 'abc')).toEqual([lots[2]])
-    expect(searchReceivingLots(lots, 'item-1', '')).toEqual([lots[0], lots[2]])
+    expect(searchReceivingLots(lots, 'item-1', '669', '2026-12-08')).toEqual([lots[0]])
+    expect(searchReceivingLots(lots, 'item-1', 'abc', '2026-12-08')).toEqual([lots[2]])
+    expect(searchReceivingLots(lots, 'item-1', '', '2026-12-08')).toEqual([lots[0], lots[2]])
+  })
+  it('hides expired lots from searches but retains exact identity for validation', () => {
+    expect(searchReceivingLots(lots, 'item-1', '06696', '2027-05-31')).toEqual([lots[0]])
+    expect(searchReceivingLots(lots, 'item-1', '06696', '2027-06-01')).toEqual([])
+    expect(findReceivingLot(lots, 'item-1', '06696')).toEqual(lots[0])
   })
   it('supports new lots, missing expiry, and no item or fixture list', () => {
     expect(findReceivingLot(lots, 'item-1', 'new')).toBeUndefined()

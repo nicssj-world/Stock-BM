@@ -23,10 +23,14 @@ export function daysUntil(dateText: string, today = todayBangkok()) {
   return Math.round((date - base) / DAY_MS)
 }
 
+export function isLotExpired(expiryDate: string | null | undefined, today = todayBangkok()) {
+  return Boolean(expiryDate && expiryDate < today)
+}
+
 export function getExpiryState(expiryDate: string | null, warningDays = 90, today = todayBangkok()): ExpiryState {
   if (!expiryDate) return 'none'
   const remaining = daysUntil(expiryDate, today)
-  if (remaining < 0) return 'expired'
+  if (isLotExpired(expiryDate, today)) return 'expired'
   if (remaining <= warningDays) return 'expiring'
   return 'ok'
 }

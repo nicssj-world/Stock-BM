@@ -18,6 +18,7 @@ import type {
 import { calculateParallelComparison, difference, percentDiff, withinCriteria, type ParallelControlInput } from '@/lib/lotverif/compare'
 import type { AnalyteScale } from '@/lib/iqc/westgard'
 import type { BmActor } from '@/lib/bm/types'
+import { isLotExpired } from '@/lib/bm/rules'
 import { canUsePortalEquipmentStatus, normalizePortalEquipmentStatus } from '@/lib/equipment/portal-reference-status'
 import { writeAudit } from '@/lib/server/audit'
 import { HttpError } from '@/lib/server/errors'
@@ -239,6 +240,7 @@ async function loadLotOptions(
     if (!item || !Boolean(item.is_active) || !isReagentStockItem(item)) return []
     return [{
       id: asString(row.id),
+      expiryDate: nullableString(row.expiry_date),
       label: `${item ? `${asString(item.item_code)} · ` : ''}LOT ${asString(row.lot_number)}`,
       subLabel: item ? asString(item.name) : null,
       instrumentIds: [...new Set(instrumentIdsByStockItem.get(asString(row.item_id)) ?? [])],
@@ -251,6 +253,7 @@ async function loadLotOptions(
     const filter = controlLotFilter.get(asString(row.id))
     return {
       id: asString(row.id),
+      expiryDate: nullableString(row.expiry_date),
       label: `${material ? asString(material.name) : ''}${level ? ` (${level})` : ''} · LOT ${asString(row.lot_number)}`,
       subLabel: nullableString(row.expiry_date) ? `Exp ${asString(row.expiry_date)}` : null,
       instrumentIds: filter ? [...filter.instrumentIds] : [],
@@ -627,7 +630,20 @@ async function assertReagentStockLots(lotIds: string[]) {
   })) throw new HttpError(400, 'Lot-to-Lot สำหรับ Reagent เลือกได้เฉพาะ Stock item หมวด Reagent ที่ยังใช้งาน')
 }
 
+async function assertUnexpiredVerificationLots(input: CreateInput) {
+  const ids = [...new Set((input.subjectKind === 'reagent-lot' ? [input.newStockLotId, input.oldStockLotId] : [input.newControlLotId, input.oldControlLotId]).filter((id): id is string => Boolean(id)))]
+  if (!ids.length) return
+  const table = input.subjectKind === 'reagent-lot' ? 'bm_stock_lots' : 'iqc_control_lots'
+  const { data, error } = await getAdminClient().from(table).select('id,lot_number,expiry_date').in('id', ids)
+  fail(error)
+  const rows = (data ?? []) as RecordRow[]
+  if (rows.length !== ids.length) throw new HttpError(400, 'ไม่พบ Lot ที่เลือก')
+  const expired = rows.find((row) => isLotExpired(nullableString(row.expiry_date)))
+  if (expired) throw new HttpError(409, `Lot ${asString(expired.lot_number)} หมดอายุแล้ว ไม่สามารถเลือกสำหรับการทวนสอบใหม่ได้`)
+}
+
 export async function createVerification(input: CreateInput, actor: BmActor): Promise<string> {
+  await assertUnexpiredVerificationLots(input)
   const instrumentScope = await loadInstrumentScope(input.instrumentId)
   if (input.subjectKind === 'reagent-lot' && !input.newStockLotId) throw new HttpError(400, 'Select the new reagent lot')
   if (input.subjectKind === 'control-lot' && !input.newControlLotId) throw new HttpError(400, 'Select the new control lot')

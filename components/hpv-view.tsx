@@ -29,7 +29,7 @@ import {
 import type { BmActor } from '@/lib/bm/types'
 import type { HpvBoxType, HpvKitDistribution, HpvSample, HpvSiteReceipt, HpvSpecimenType, HpvStorageBox, HpvWorkspace } from '@/lib/hpv/types'
 import { filterHpvCheckoutSamples, formatHpvBoxPosition, getHpvDestructionState, HPV_BOX_CAPACITY, HPV_CHECKOUT_YEAR_ALL, hpvCheckoutYear, resolveHpvStorageBoxes, specimenTypeLabel, type HpvCheckoutStatusFilter } from '@/lib/hpv/rules'
-import { bangkokDateKey, daysUntil, formatDate, formatDateTime, formatQuantity } from '@/lib/bm/rules'
+import { bangkokDateKey, daysUntil, formatDate, formatDateTime, formatQuantity, isLotExpired } from '@/lib/bm/rules'
 import { api, Button, Card, Field, Input, Notice, PageHeader, Select, StatCard, StatusBadge, Tabs, Textarea } from '@/components/ui'
 import { Pagination, usePagination } from '@/components/pagination'
 import { HpvDeliveryDialog, type DeliverySample } from '@/components/hpv-delivery-dialog'
@@ -187,7 +187,7 @@ function DistributionTab({
   ).sort((a, b) => a.itemCode.localeCompare(b.itemCode)), [data.stock.items, kitType])
   const stockLinesByItem = useMemo(() => new Map(stockItems.map((item) => [
     item.id,
-    item.lots.flatMap((lot) => lot.balances.filter((balance) => balance.onHand > 0).map((balance) => ({
+    item.lots.filter((lot) => !isLotExpired(lot.expiryDate)).flatMap((lot) => lot.balances.filter((balance) => balance.onHand > 0).map((balance) => ({
       key: `${lot.id}:${balance.locationId}`,
       item,
       lot,
