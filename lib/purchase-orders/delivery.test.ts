@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { deliveryMime, deliveryPoMismatch, deliveryReceiveHref, validDeliveryName, XLS_MIME, XLSX_MIME } from '@/lib/purchase-orders/delivery'
+import { deliveryMime, isConsignmentDeliveryBill, deliveryReceiveHref, validDeliveryName, XLS_MIME, XLSX_MIME } from '@/lib/purchase-orders/delivery'
+
+import { parseSupplierBillTable, SUPPLIER_BILL_HEADERS } from '@/lib/receiving/supplier-bill'
 
 const xlsx = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 1, 2, 3])
 const xls = new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0])
@@ -23,13 +25,21 @@ describe('delivery note files (CHEM-IMMUNO po-delivery-server rules)', () => {
     expect(validDeliveryName(`${'ก'.repeat(60)}.xlsx`)).toBe(false)
   })
 
-  it('fails closed when the Bill names another purchase order or is consignment', () => {
-    const rows = [{ customerPo: 'PO-2569-0001' }]
-    expect(deliveryPoMismatch({ poNumber: 'PO-2569-0001', rows }, 'PO-2569-0001')).toBe(false)
-    expect(deliveryPoMismatch({ poNumber: 'po-2569-0001 ', rows }, 'PO-2569-0001')).toBe(false)
-    expect(deliveryPoMismatch({ poNumber: '', rows: [{ customerPo: '' }] }, 'PO-2569-0001')).toBe(false)
-    expect(deliveryPoMismatch({ poNumber: 'PO-2569-0002', rows }, 'PO-2569-0001')).toBe(true)
-    expect(deliveryPoMismatch({ poNumber: '', rows: [{ customerPo: 'Consignment' }] }, 'PO-2569-0001')).toBe(true)
+  it('accepts independent supplier references, including different PO numbers and blank values', () => {
+    for (const reference of ['5347191335', 'PO-2569-0002', 'PO-2569-0001', '']) {
+      const parsed = parseSupplierBillTable([SUPPLIER_BILL_HEADERS,
+        ['B-1', '2026-12-09', reference, 'REF1', 'MAT1', 'Reagent', 'L1', '2027-12-31', 2]])
+      expect(parsed.ok).toBe(true)
+      if (parsed.ok) {
+        expect(parsed.bill.poNumber).toBe(reference)
+        expect(isConsignmentDeliveryBill(parsed.bill)).toBe(false)
+      }
+    }
+  })
+
+  it('still refuses consignment regardless of case or spaces', () => {
+    expect(isConsignmentDeliveryBill({ rows: [{ customerPo: ' Consignment ' }] })).toBe(true)
+    expect(isConsignmentDeliveryBill({ rows: [{ customerPo: 'CONSIGNMENT' }] })).toBe(true)
   })
 
   it('links to the receiving page with the order and file', () => {

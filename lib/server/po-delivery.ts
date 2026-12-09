@@ -1,7 +1,7 @@
 import 'server-only'
 
 import type { BmActor } from '@/lib/bm/types'
-import { DELIVERY_ENTITY_TYPE, DELIVERY_KIND, DELIVERY_LIMIT, deliveryMime, deliveryPoMismatch, type DeliveryFile, type DeliveryStatus } from '@/lib/purchase-orders/delivery'
+import { DELIVERY_ENTITY_TYPE, DELIVERY_KIND, DELIVERY_LIMIT, deliveryMime, isConsignmentDeliveryBill, type DeliveryFile, type DeliveryStatus } from '@/lib/purchase-orders/delivery'
 import type { ReceivedQuantity } from '@/lib/purchase-orders/rules'
 import { groupSupplierBillLots, parseSupplierBillTable, type SupplierBillImport } from '@/lib/receiving/supplier-bill'
 import { uploadAttachment } from '@/lib/server/attachments'
@@ -108,7 +108,7 @@ export async function deliveryDownloadUrl(actor: BmActor, purchaseOrderId: strin
 }
 
 /** Reads and parses the stored delivery file (never a browser copy) and checks it belongs to this order. */
-async function parseStoredDelivery(purchaseOrderId: string, attachmentId: string, poNumber: string) {
+async function parseStoredDelivery(purchaseOrderId: string, attachmentId: string) {
   const row = await deliveryAttachment(purchaseOrderId, attachmentId)
   const fileName = str(row.file_name)
   if (!/\.xlsx$/i.test(fileName)) throw new HttpError(400, 'ไฟล์ .xls ใช้ดาวน์โหลดได้เท่านั้น · ให้ผู้แทนแนบไฟล์ .xlsx รูปแบบ Bill เพื่อรับเข้า')
@@ -117,7 +117,8 @@ async function parseStoredDelivery(purchaseOrderId: string, attachmentId: string
   if (data.size > DELIVERY_LIMIT) throw new HttpError(400, 'ไฟล์มีขนาดเกิน 4 MB')
   const parsed = parseSupplierBillTable(await readSupplierBillTable(await data.arrayBuffer()))
   if (!parsed.ok) throw new HttpError(400, parsed.message)
-  if (deliveryPoMismatch(parsed.bill, poNumber)) throw new HttpError(409, `เลข Customer PO ในไฟล์ไม่ตรงกับ ${poNumber} กรุณาตรวจสอบไฟล์กับผู้แทนขายก่อนรับเข้า`)
+  // The stored attachment and selected order ID identify the order, not the supplier's Customer PO.
+  if (isConsignmentDeliveryBill(parsed.bill)) throw new HttpError(409, 'ใบส่งของ Consignment ไม่สามารถรับเข้าจากใบสั่งซื้อได้')
   return { bill: parsed.bill, fileName }
 }
 
@@ -130,7 +131,7 @@ export async function importDeliveryForReceiving(actor: BmActor, purchaseOrderId
   const file = queue.find((entry) => entry.attachmentId === attachmentId)
   if (!file) throw new HttpError(404, 'ไม่พบไฟล์ใบส่งของ')
   if (file.status !== 'pending') throw new HttpError(409, file.status === 'draft' ? `ใบส่งของนี้กำลังรับเข้าโดย ${file.receiptOwnerName ?? 'เจ้าหน้าที่คนอื่น'}` : MESSAGES.BM_PO_DELIVERY_BUSY[1])
-  const { bill, fileName } = await parseStoredDelivery(purchaseOrderId, attachmentId, order.header.poNumber)
+  const { bill, fileName } = await parseStoredDelivery(purchaseOrderId, attachmentId)
 
   const admin = getAdminClient()
   const [{ data: vendor, error: vendorError }, { data: items, error: itemError }, aliases] = await Promise.all([
@@ -152,7 +153,7 @@ export async function importDeliveryForReceiving(actor: BmActor, purchaseOrderId
 export async function linkDeliveryReceipt(actor: BmActor, input: { purchaseOrderId: string; attachmentId: string; receiptId: string; vendorId: string }) {
   const order = await readableOrder(actor, input.purchaseOrderId)
   if (!order.header.poNumber) throw new HttpError(409, MESSAGES.BM_PO_DELIVERY_NOT_RECEIVABLE[1])
-  const { bill } = await parseStoredDelivery(input.purchaseOrderId, input.attachmentId, order.header.poNumber)
+  const { bill } = await parseStoredDelivery(input.purchaseOrderId, input.attachmentId)
   const { error } = await getAdminClient().rpc('link_bm_po_delivery_receipt', {
     p_actor: actor.id, p_order: input.purchaseOrderId, p_attachment: input.attachmentId, p_receipt: input.receiptId,
     p_vendor: input.vendorId, p_bill_number: bill.invoiceNumber, p_bill_date: bill.invoiceDate,
