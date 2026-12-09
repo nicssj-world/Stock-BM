@@ -54,9 +54,7 @@ export function deliveryReceiveHref(purchaseOrderId: string, attachmentId: strin
   return `/receiving?po=${encodeURIComponent(purchaseOrderId)}&delivery=${encodeURIComponent(attachmentId)}`
 }
 
-/** A Bill whose Customer PO names another order, or a consignment Bill, must not be received against this order. */
-export function deliveryPoMismatch(bill: { poNumber: string; rows: readonly { customerPo: string }[] }, poNumber: string) {
-  const own = poNumber.trim().toLowerCase()
-  if (bill.rows.some((row) => row.customerPo.trim().toLowerCase() === 'consignment')) return true
-  return Boolean(bill.poNumber.trim()) && bill.poNumber.trim().toLowerCase() !== own
+/** Customer PO is an external reference; only consignment is excluded from PO receiving. */
+export function isConsignmentDeliveryBill(bill: { rows: readonly { customerPo: string }[] }) {
+  return bill.rows.some((row) => row.customerPo.trim().toLowerCase() === 'consignment')
 }
