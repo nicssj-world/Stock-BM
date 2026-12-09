@@ -37,7 +37,7 @@ export function DeliveryBillImport({ delivery, disabled, vendorSelected, importe
       <FileSpreadsheet className="mt-0.5 size-5 shrink-0 text-[#0b7f76]" aria-hidden />
       <div className="min-w-0">
         <p className="text-sm font-bold text-[#173d50]">รับเข้าจากใบส่งของในใบสั่งซื้อ {delivery.poNumber}</p>
-        <p className="text-xs break-all text-[#58747d]">ไฟล์จากผู้แทนขาย: <b>{delivery.fileName}</b> · ไม่ต้องอัปโหลดซ้ำ · ระบบตรวจ Customer PO ในไฟล์ต้องตรงกับใบสั่งซื้อ และไม่เพิ่ม stock จนกว่าจะยืนยัน</p>
+        <p className="text-xs break-all text-[#58747d]">ไฟล์จากผู้แทนขาย: <b>{delivery.fileName}</b> · ไม่ต้องอัปโหลดซ้ำ · ไม่เพิ่ม stock จนกว่าจะยืนยัน</p>
       </div>
     </div>
     {imported ? <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
