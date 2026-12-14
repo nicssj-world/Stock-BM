@@ -78,7 +78,7 @@ export function DashboardView({ actor, stock, env, hpv, hivDrt, equipment, calen
 
       <div className="grid gap-4 xl:grid-cols-2">
         <Card className="overflow-hidden">
-          <SectionTitle title="Low stock / ต่ำกว่าขั้นต่ำ" href="/reports" />
+          <SectionTitle title="Low stock / ถึงหรือต่ำกว่าขั้นต่ำ" href="/reports" />
           <div className="divide-y divide-[#edf2f2]">
             {low.map((item) => (
               <Row key={item.id} title={`${item.itemCode} · ${item.name}`} meta={`${formatQuantity(item.usableOnHand)} ${item.unit} / min ${formatQuantity(item.minimumStock)}`} danger />

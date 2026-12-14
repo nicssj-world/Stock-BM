@@ -10,7 +10,7 @@ export function filterStockWorkspaceByVendor(workspace: StockWorkspace, vendorId
   const items = workspace.items.filter((item) => stockItemMatchesVendor(item, vendorId))
   const itemIds = new Set(items.map((item) => item.id))
   const transactions = workspace.transactions
-    .map((transaction) => ({ ...transaction, lines: transaction.lines.filter((line) => itemIds.has(line.itemId)) }))
+    .map((transaction) => { const lines=transaction.lines.filter((line)=>itemIds.has(line.itemId)); return {...transaction,lines,canReverse:transaction.canReverse && lines.length===transaction.lines.length} })
     .filter((transaction) => transaction.lines.length > 0)
   const activeItems = items.filter((item) => item.isActive)
   const stockedLots = items.flatMap((item) => item.lots).filter((lot) => lot.totalOnHand > 0)
