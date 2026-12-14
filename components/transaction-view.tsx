@@ -162,7 +162,7 @@ export function TransactionView({
   }, [initialMode, useLastMode])
 
   const workflow = mode === 'receive' ? (
-    <ReceiveForm items={activeItems} locations={activeLocations} defaultItemId={defaultItemId} defaultLocationId={defaultLocationId} onSaved={(stock) => { setData(stock); setNotice({ tone: 'success', text: 'บันทึกรับเข้าแล้ว / Receive saved' }) }} onError={(text) => setNotice({ tone: 'danger', text })} />
+    <ReceiveForm key={`${defaultItemId??''}:${defaultLotId??''}:${defaultLocationId??''}`} items={activeItems} locations={activeLocations} defaultItemId={defaultItemId} defaultLotId={defaultLotId} defaultLocationId={defaultLocationId} onSaved={(stock) => { setData(stock); setNotice({ tone: 'success', text: 'บันทึกรับเข้าแล้ว / Receive saved' }) }} onError={(text) => setNotice({ tone: 'danger', text })} />
   ) : mode === 'issue' ? (
     <IssueForm items={activeItems} defaultLotId={defaultLotId} defaultLocationId={defaultLocationId} onSaved={(stock) => { setData(stock); setNotice({ tone: 'success', text: 'ตัด stock แล้ว / Issue saved' }) }} onError={(text) => setNotice({ tone: 'danger', text })} />
   ) : mode === 'move' ? (
@@ -234,6 +234,7 @@ function ReceiveForm({
   items,
   locations,
   defaultItemId,
+  defaultLotId,
   defaultLocationId,
   onSaved,
   onError,
@@ -241,15 +242,17 @@ function ReceiveForm({
   items: StockItem[]
   locations: StockWorkspace['locations']
   defaultItemId?: string
+  defaultLotId?: string
   defaultLocationId?: string
   onSaved: (stock: StockWorkspace) => void
   onError: (text: string) => void
 }) {
+  const initialLot=items.find(i=>i.id===defaultItemId)?.lots.find(l=>l.id===defaultLotId&&!isLotExpired(l.expiryDate))
   const [form, setForm] = useState({
     itemId: items.some((item) => item.id === defaultItemId) ? defaultItemId! : items[0]?.id ?? '',
     locationId: firstAvailableReceiveLocation(locations, defaultLocationId),
-    lotNumber: '',
-    expiryDate: '',
+    lotNumber: initialLot?.lotNumber??'',
+    expiryDate: initialLot?.expiryDate??'',
     quantity: readStoredValue(LAST_RECEIVE_QUANTITY_KEY),
     supplier: '',
     manufacturerBarcode: '',

@@ -13,9 +13,10 @@ function csv(rows: unknown[][]) {
   return `\uFEFF${rows.map((row) => row.map(escapeCsv).join(',')).join('\r\n')}\r\n`
 }
 
-export function buildBalancesCsv(workspace: StockWorkspace) {
+export function buildBalancesCsv(workspace: StockWorkspace, options?: { includeEmptyItems?: boolean; locationLabel?: string }) {
   const rows: unknown[][] = [['Item code', 'Item name', 'Category', 'Lot', 'Expiry', 'Location', 'On hand', 'Unit', 'Status']]
   workspace.items.forEach((item) => {
+    const start=rows.length
     item.lots.forEach((lot) => {
       lot.balances.forEach((balance) => {
         if (balance.onHand === 0) return
@@ -32,6 +33,7 @@ export function buildBalancesCsv(workspace: StockWorkspace) {
         ])
       })
     })
+    if(options?.includeEmptyItems&&rows.length===start)rows.push([item.itemCode,item.name,item.categoryName,'','',options.locationLabel??'',0,item.unit,'out'])
   })
   return csv(rows)
 }

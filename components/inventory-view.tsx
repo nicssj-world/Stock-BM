@@ -91,7 +91,7 @@ export function InventoryView({ actor, initialData, defaultLocationId }: { actor
         description="ยอด On hand / Usable ตาม Location ที่เลือก · Minimum และ LOW เป็นเกณฑ์ทั้งคลัง"
         actions={<div className="flex flex-wrap gap-2"><Button onClick={() => { window.location.href = '/receiving' }}><ArrowDownToLine className="size-4" /> ตรวจรับเอกสาร</Button><Button variant="secondary" onClick={() => { window.location.href = '/movements?mode=receive' }}><ArrowDownToLine className="size-4" /> รับเข้าตรง</Button><Button variant="secondary" onClick={() => { window.location.href = '/movements?mode=issue' }}><ArrowUpFromLine className="size-4" /> ตัด stock</Button>{actor.role === 'Admin' ? <Button variant="ghost" onClick={() => { window.location.href = '/inventory/qr' }}><Printer className="size-4" /> QR</Button> : null}</div>}
       />
-      <p className="text-xs font-semibold text-[#55727c]">ภาพรวมทั้งคลัง · คลิกการ์ดเพื่อดูรายการทั้งหมดในสถานะนั้น</p>
+      <p className="text-xs font-semibold text-[#55727c]">ภาพรวมทั้งคลัง · Low stock รวม Out of stock · คลิกการ์ดเพื่อล้างตัวกรองและดูสถานะ</p>
       <StockMetricStrip five>
         <StockMetric label="Active items" value={data.activeItemCount} detail="รายการที่เปิดใช้งาน" tone="neutral" onClick={() => selectMetric('all')} active={status === 'all'} />
         <StockMetric label="Out of stock" value={outCount} detail="ไม่มีจำนวนพร้อมใช้" tone={outCount?'danger':'ok'} onClick={()=>selectMetric('out')} active={status==='out'} />
@@ -330,7 +330,7 @@ function LotActionSheet({ actor, item, lot, locations, onEdit, onDiscard, onClos
           {actor.role === 'Admin' ? <Button variant="secondary" className="h-12 w-full" onClick={onEdit}><Pencil className="size-4" /> แก้ไข Lot / Expiry ทั้งระบบ</Button> : null}
           <Button disabled={!canIssue} className="h-12 w-full" onClick={() => { window.location.href = issueHref }}><ArrowUpFromLine className="size-4" /> ตัด stock / Issue</Button>
           <Button disabled={!canIssue} variant="secondary" className="h-12 w-full" onClick={() => { window.location.href = moveHref }}><MoveRight className="size-4" /> ย้ายที่ / Move</Button>
-          <Button disabled={lot.expiryState === 'expired'} variant="secondary" className="h-12 w-full" onClick={() => { window.location.href = `/movements?mode=receive&itemId=${item.id}&lotId=${lot.id}${firstLocationId?`&locationId=${firstLocationId}`:""}` }}><ArrowDownToLine className="size-4" /> รับเข้าตรง Lot เดิม</Button>
+          <Button disabled={lot.expiryState === 'expired'||(choices.length>1&&!firstLocationId)} variant="secondary" className="h-12 w-full" onClick={() => { window.location.href = `/movements?mode=receive&itemId=${item.id}&lotId=${lot.id}${firstLocationId?`&locationId=${firstLocationId}`:""}` }}><ArrowDownToLine className="size-4" /> รับเข้าตรง Lot เดิม</Button>
           <Button disabled={!canIssue} variant="ghost" className="h-11 w-full" onClick={() => printLotLabel(lot, item, firstLocation)}><Printer className="size-4" /> Print label</Button>
         </div>
       </div>

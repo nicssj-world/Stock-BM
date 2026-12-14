@@ -25,7 +25,7 @@ export async function GET(request:Request){
     const result=await getStockHistory(actor,parsed.data,scoped?filtered.items.map(i=>i.id):undefined,true)
     body=buildMovementsCsv({...filtered,transactions:result.transactions})
   }else{
-    body=buildBalancesCsv(scoped?filtered:filterInventoryWorkspace(stock,{locationId,vendorId,equipmentId,status,q}))
+    body=buildBalancesCsv(scoped?filtered:filterInventoryWorkspace(stock,{locationId,vendorId,equipmentId,status,q}),{includeEmptyItems:status==='out',locationLabel:locationId==='all'?'All locations':stock.locations.find(l=>l.id===locationId)?.code})
   }
   const filename=report==='movements'?'bm-stock-movements.csv':'bm-stock-balances.csv'
   return new Response(body,{headers:{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':`attachment; filename="${filename}"`,'Cache-Control':'no-store'}})
