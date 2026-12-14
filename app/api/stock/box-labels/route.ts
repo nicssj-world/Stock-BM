@@ -1,7 +1,7 @@
 import { requireStockOperator } from '@/lib/server/auth'
 import { HttpError } from '@/lib/server/errors'
 import { todayBangkok } from '@/lib/bm/rules'
-import { buildBoxLabelsHtml, isBoxLabelTotal } from '@/lib/bm/box-label'
+import { buildBoxLabelsHtml, isBoxLabelTotal, isBoxLabelDate } from '@/lib/bm/box-label'
 
 export async function GET(request: Request) {
   const headers = {
@@ -13,10 +13,14 @@ export async function GET(request: Request) {
   try {
     const actor = await requireStockOperator()
     if (actor.role !== 'Admin' && actor.role !== 'Staff') throw new HttpError(403, 'Stock Staff or Admin permission required')
-    const raw = new URL(request.url).searchParams.get('total') ?? ''
+    const params = new URL(request.url).searchParams
+    const raw = params.get('total') ?? ''
     const total = /^\d{1,3}$/.test(raw) ? Number(raw) : NaN
     if (!isBoxLabelTotal(total)) throw new HttpError(422, 'กรอกจำนวนทั้งหมด 1–200 กล่อง')
-    return new Response(buildBoxLabelsHtml(total, todayBangkok()), { headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8' } })
+    const today = todayBangkok()
+    const receivedDate = params.get('receivedDate') ?? today
+    if (!isBoxLabelDate(receivedDate) || receivedDate > today) throw new HttpError(422, 'เลือกวันที่รับที่ถูกต้องและไม่เกินวันนี้')
+    return new Response(buildBoxLabelsHtml(total, receivedDate), { headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8' } })
   } catch (error) {
     return Response.json({ error: error instanceof HttpError ? error.message : 'ไม่สามารถสร้างฉลากกล่องได้' }, { status: error instanceof HttpError ? error.status : 500, headers })
   }
