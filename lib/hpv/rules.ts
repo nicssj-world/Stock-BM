@@ -16,6 +16,7 @@ export interface HpvReceiptLike {
 }
 
 export interface HpvReturnLike {
+  isReversed?: boolean
   siteId: string
   quantity: number
 }
@@ -116,6 +117,7 @@ export function summarizeHpvSites(distributions: HpvDistributionLike[], receipts
     else receivedFromIssuedKits[receipt.siteId] += receipt.sampleCount
   }
   for (const kitReturn of returns) {
+    if (kitReturn.isReversed) continue
     const summary = ensure(kitReturn.siteId)
     summary.returned += kitReturn.quantity
   }

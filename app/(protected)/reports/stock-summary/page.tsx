@@ -4,6 +4,7 @@ import type { StockItem } from '@/lib/bm/types'
 import { filterStockWorkspaceByEquipment } from '@/lib/bm/stock-equipment-filter'
 import { requireFullPageActor } from '@/lib/server/auth'
 import { getStockWorkspace } from '@/lib/server/stock'
+import { getStockHistory } from '@/lib/server/stock-history'
 import { PrintButton } from '@/components/print-button'
 
 type RiskTone = 'danger' | 'warning' | 'low'
@@ -23,13 +24,13 @@ function riskTags(item: StockItem) {
   const tags: { label: string; tone: RiskTone }[] = []
   if (lots.some((lot) => lot.expiryState === 'expired')) tags.push({ label: 'หมดอายุ', tone: 'danger' })
   if (lots.some((lot) => lot.expiryState === 'expiring')) tags.push({ label: 'ใกล้หมดอายุ', tone: 'warning' })
-  if (item.isLowStock) tags.push({ label: 'ต่ำกว่าขั้นต่ำ', tone: 'low' })
+  if (item.isLowStock) tags.push({ label: 'ถึงหรือต่ำกว่าขั้นต่ำ', tone: 'low' })
   return tags
 }
 
 export default async function StockSummaryReportPage({ searchParams }: { searchParams: Promise<{ equipmentId?: string | string[] }> }) {
   const actor = await requireFullPageActor()
-  const workspace = await getStockWorkspace(actor)
+  const workspace = await getStockWorkspace(actor, { includeTransactions:false })
   const requestedEquipmentId = (await searchParams).equipmentId
   const equipmentId = typeof requestedEquipmentId === 'string' ? requestedEquipmentId : 'all'
   const selectedEquipment = workspace.equipmentOptions?.find((equipment) => equipment.id === equipmentId)
@@ -40,7 +41,7 @@ export default async function StockSummaryReportPage({ searchParams }: { searchP
       const score = (item: StockItem) => (atRiskLots(item).some((lot) => lot.expiryState === 'expired') ? 0 : atRiskLots(item).length ? 1 : 2)
       return score(a) - score(b) || a.itemCode.localeCompare(b.itemCode)
     })
-  const recentTransactions = stock.transactions.slice(0, 15)
+  const recentTransactions = (await getStockHistory(actor, {page:1,pageSize:15}, selectedEquipment ? stock.items.map(i=>i.id) : undefined)).transactions
 
   return (
     <main className="stock-report-page">
@@ -73,7 +74,7 @@ export default async function StockSummaryReportPage({ searchParams }: { searchP
 
         <section className="stock-report-summary" aria-label="Stock summary">
           <SummaryMetric label="รายการที่ใช้งาน" value={stock.activeItemCount} detail="Active items" />
-          <SummaryMetric label="ต่ำกว่าขั้นต่ำ" value={stock.lowStockItemCount} detail="Low stock" tone="danger" />
+          <SummaryMetric label="ถึงหรือต่ำกว่าขั้นต่ำ" value={stock.lowStockItemCount} detail="Low stock" tone="danger" />
           <SummaryMetric label="ใกล้หมดอายุ" value={stock.expiringLotCount} detail="Expiring lots" tone="warning" />
           <SummaryMetric label="หมดอายุ" value={stock.expiredLotCount} detail="Expired lots" tone="danger" />
           <SummaryMetric label="จุดจัดเก็บ" value={stock.locationCount} detail="Active locations" />

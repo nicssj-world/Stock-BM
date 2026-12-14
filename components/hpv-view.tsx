@@ -537,7 +537,7 @@ function DistributionTab({
                   <div className="flex items-center gap-1.5">
                     {dist.isReversed ? <span className="rounded border border-[#d6e0e1] bg-[#f3f6f6] px-2 py-1 text-[10px] font-bold text-[#71878c]">ยกเลิกแล้ว</span> : null}
                     <DistributionAttachmentActions distributionId={dist.id} canDelete={actor.role === 'Admin'} onError={(text) => onNotice({ tone: 'danger', text })} />
-                    {actor.role === 'Admin' ? <button onClick={() => cancelDistribution(dist)} disabled={busy} className="flex items-center gap-1 rounded border border-red-200 bg-red-50 px-2 py-1 text-[10px] font-bold text-red-500 hover:bg-red-100 disabled:opacity-40"><X className="size-3" /> {dist.isReversed ? 'ลบประวัติ' : 'ยกเลิก'}</button> : null}
+                    {actor.role === 'Admin' && !(dist.isReversed && data.kitReturns.some(ret=>ret.lines.some(line=>line.distributionId===dist.id))) ? <button onClick={() => cancelDistribution(dist)} disabled={busy} className="flex items-center gap-1 rounded border border-red-200 bg-red-50 px-2 py-1 text-[10px] font-bold text-red-500 hover:bg-red-100 disabled:opacity-40"><X className="size-3" /> {dist.isReversed ? 'ลบประวัติ' : 'ยกเลิก'}</button> : null}
                   </div>
                 </td>
               </tr>
@@ -761,6 +761,7 @@ function ReturnsTab({ data, onWorkspace, onNotice }: {
   const returnedByDistributionLine = useMemo(() => {
     const map = new Map<string, number>()
     for (const kitReturn of data.kitReturns) {
+      if(kitReturn.isReversed)continue
       for (const line of kitReturn.lines) {
         if (!line.distributionLineId) continue
         map.set(line.distributionLineId, (map.get(line.distributionLineId) ?? 0) + line.quantity)
@@ -898,7 +899,7 @@ function ReturnsTab({ data, onWorkspace, onNotice }: {
                   <p className="font-bold text-[#315763]">{kitReturn.siteName}</p>
                   <p className="text-xs text-[#8ba0a5]">{formatDate(kitReturn.returnedOn)} · {kitReturn.createdByName ?? '-'}</p>
                 </div>
-                <StatusBadge tone="accepted" label={`${kitReturn.quantity} ชุด`} />
+                <StatusBadge tone={kitReturn.isReversed?'neutral':'accepted'} label={kitReturn.isReversed?`REVERSED · ${kitReturn.quantity} ชุด`:`${kitReturn.quantity} ชุด`} />
               </div>
               <div className="space-y-1">
                 {kitReturn.lines.map((line) => (

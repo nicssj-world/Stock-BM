@@ -1,4 +1,4 @@
-import { formatDate, formatDateTime, formatQuantity } from '@/lib/bm/rules'
+import { formatDate, formatDateTime } from '@/lib/bm/rules'
 import type { StockWorkspace } from '@/lib/bm/types'
 import type { Snapshot } from '@/lib/vendors/evaluation'
 import { criterionLabel } from '@/lib/vendors/evaluation'
@@ -26,7 +26,7 @@ export function buildBalancesCsv(workspace: StockWorkspace) {
           lot.lotNumber,
           formatDate(lot.expiryDate),
           `${balance.locationCode} ${balance.locationName}`,
-          formatQuantity(balance.onHand),
+          String(balance.onHand),
           item.unit,
           lot.expiryState,
         ])
@@ -37,7 +37,7 @@ export function buildBalancesCsv(workspace: StockWorkspace) {
 }
 
 export function buildMovementsCsv(workspace: StockWorkspace) {
-  const rows: unknown[][] = [['Date', 'Type', 'Item code', 'Item name', 'Lot', 'Location', 'Quantity', 'Unit', 'Purpose', 'Reference', 'Note', 'User']]
+  const rows: unknown[][] = [['Date', 'Type', 'Item code', 'Item name', 'Lot', 'Location', 'Quantity', 'Unit', 'Purpose', 'Reference', 'Note', 'User', 'Transaction ID', 'Reversed by', 'Source transaction', 'Balance after (item scope)']]
   workspace.transactions.forEach((transaction) => {
     transaction.lines.forEach((line) => {
       rows.push([
@@ -47,12 +47,13 @@ export function buildMovementsCsv(workspace: StockWorkspace) {
         line.itemName,
         line.lotNumber,
         line.locationCode,
-        formatQuantity(line.quantity),
+        String(line.quantity),
         line.unit,
         transaction.purpose ?? '',
         transaction.reference ?? '',
         transaction.note ?? '',
         transaction.createdByName ?? '',
+        transaction.id, transaction.reversedByTransactionId ?? '', transaction.sourceTransactionId ?? '', transaction.balanceAfter ?? '',
       ])
     })
   })
