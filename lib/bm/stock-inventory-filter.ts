@@ -1,4 +1,4 @@
-import type { StockItem, StockWorkspace } from './types'
+import type { StockItem, StockWorkspace, StockLot } from './types'
 import { stockItemMatchesVendor } from './stock-vendor-filter'
 import { stockItemMatchesEquipment } from './stock-equipment-filter'
 export type InventoryFilters={q?:string;status?:string;locationId?:string;vendorId?:string;equipmentId?:string}
@@ -21,4 +21,8 @@ export function filterInventoryItems(items:StockItem[],filters:InventoryFilters)
 export function filterInventoryWorkspace(workspace:StockWorkspace,filters:InventoryFilters){
   const items=filterInventoryItems(workspace.items,filters),status=filters.status
   return {...workspace,items:items.map(item=>status==='expired'||status==='expiring'?{...item,lots:item.lots.filter(lot=>lot.expiryState===status && lot.totalOnHand>0)}:item)}
+}
+
+export function isVisibleLot(lot:StockLot,lotStatus:string){
+  return lotStatus==='expired'||lotStatus==='expiring' ? lot.expiryState===lotStatus && lot.totalOnHand>0 : lot.expiryState!=='expired'
 }

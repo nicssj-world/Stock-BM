@@ -99,6 +99,6 @@ begin
     jsonb_build_array(jsonb_build_object('distribution_id',v_distribution,'distribution_line_id',null,'lot_id',v_lot,'location_id',v_location,'quantity',1)),
     'L0-7 restore original quantity',null,v_actor);
 end;
-$;
+$$;
 
 select 'L0-7 PASS' as verification;

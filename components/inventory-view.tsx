@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { ArrowDownToLine, ArrowUpFromLine, FileDown, History, MoveRight, PackageCheck, PackageSearch, Pencil, Printer, Trash2, X } from 'lucide-react'
 import type { BmActor, StockItem, StockLot, StockWorkspace } from '@/lib/bm/types'
 import { formatDate, formatQuantity } from '@/lib/bm/rules'
-import { filterInventoryItems } from '@/lib/bm/stock-inventory-filter'
+import { filterInventoryItems, isVisibleLot } from '@/lib/bm/stock-inventory-filter'
 import { StockHistoryPanel } from '@/components/stock-history-panel'
 import { printLotLabel } from '@/lib/bm/label-print'
 import { api, Button, Card, Field, Input, Notice, PageHeader, Select } from '@/components/ui'
@@ -13,10 +13,6 @@ import { StockMetric, StockMetricStrip, StockModuleShell, StockPanelTitle } from
 import { DiscardExpiredDialog } from '@/components/discard-expired-dialog'
 
 const INVENTORY_PAGE_SIZE = 8
-
-function isVisibleLot(lot: StockLot, lotStatus: string) {
-  return lotStatus==='expired'||lotStatus==='expiring' ? lot.expiryState===lotStatus && lot.totalOnHand>0 : lot.expiryState!=='expired'
-}
 
 export function InventoryView({ actor, initialData, defaultLocationId }: { actor: BmActor; initialData: StockWorkspace; defaultLocationId?: string }) {
   const [data, setData] = useState(initialData)
