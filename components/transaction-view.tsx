@@ -30,7 +30,7 @@ const LAST_ISSUE_QUANTITY_KEY = 'bm-stock:last-issue-quantity'
 const LAST_ISSUE_PURPOSE_KEY = 'bm-stock:last-issue-purpose'
 
 const ALL_TABS: { mode: Mode; label: string; icon: typeof ArrowDownToLine; adminOnly?: boolean }[] = [
-  { mode: 'receive', label: 'รับเข้า', icon: ArrowDownToLine },
+  { mode: 'receive', label: 'รับเข้าตรง', icon: ArrowDownToLine },
   { mode: 'issue', label: 'ตัด Stock', icon: ArrowUpFromLine },
   { mode: 'move', label: 'ย้ายที่', icon: MoveRight },
   { mode: 'adjust', label: 'ปรับยอด', icon: SlidersHorizontal, adminOnly: true },
@@ -56,6 +56,7 @@ function firstAvailableReceiveLocation(locations: StockWorkspace['locations'], d
 
 function readLastReceiveLocation(locations: StockWorkspace['locations'], defaultLocationId?: string) {
   const fallback = firstAvailableReceiveLocation(locations, defaultLocationId)
+  if (defaultLocationId && locations.some(location=>location.id===defaultLocationId)) return defaultLocationId
   if (typeof window === 'undefined') return fallback
   try {
     const savedLocationId = window.localStorage.getItem(LAST_RECEIVE_LOCATION_KEY)
@@ -131,13 +132,13 @@ export function TransactionView({
   const activeLocations = data.locations.filter((location) => location.isActive)
   const visibleTabs = ALL_TABS.filter((tab) => !tab.adminOnly || actor?.role === 'Admin')
   const title =
-    mode === 'receive' ? 'รับเข้า / Receive'
+    mode === 'receive' ? 'รับเข้าตรง / Direct receive'
     : mode === 'issue' ? 'ตัด Stock / Issue'
     : mode === 'adjust' ? 'ปรับยอด / Adjust stock'
     : mode === 'history' ? 'Movement History'
     : 'ย้ายที่เก็บ / Move'
   const description =
-    mode === 'receive' ? 'รับน้ำยาเข้าคลังด้วยหน้าจอมือถือ เลือก item, location, lot และจำนวน'
+    mode === 'receive' ? 'รับเข้าตรงโดยไม่ใช้เอกสารตรวจรับ · หากมีใบส่งของให้ใช้เมนูตรวจรับเอกสาร'
     : mode === 'issue' ? 'ตัด stock จาก lot และ location ที่มีของคงเหลือ จะระบุ purpose หรือเว้นว่างก็ได้'
     : mode === 'adjust' ? 'ปรับยอด stock โดยตรง (สำหรับ Admin) เช่น นับ physical ไม่ตรงระบบ หรือของเสีย'
     : mode === 'history' ? 'ประวัติครบทุก Transaction — ค้นหา กรองวันที่ และ export CSV ได้'

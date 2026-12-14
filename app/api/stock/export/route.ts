@@ -11,7 +11,7 @@ export async function GET(request:Request){
   const locationId=searchParams.get('locationId')??'all',vendorId=searchParams.get('vendorId')??'all',equipmentId=searchParams.get('equipmentId')??'all'
   const status=searchParams.get('status')??'all',q=searchParams.get('q')??''
   const isId=(v:string)=>v==='all'||z.string().uuid().safeParse(v).success
-  if(!isId(locationId)||!isId(vendorId)||!isId(equipmentId)||!['all','low','expired','expiring'].includes(status))return Response.json({error:'Invalid inventory filter'},{status:400})
+  if(!isId(locationId)||!isId(vendorId)||!isId(equipmentId)||!['all','low','out','expired','expiring'].includes(status))return Response.json({error:'Invalid inventory filter'},{status:400})
   const stock=await getStockWorkspace(actor,{includeTransactions:false})
   const scoped=scope==='inventory'||vendorId!=='all'||equipmentId!=='all'
   const filtered=scoped?filterInventoryWorkspace(stock,{q:scope==='inventory'?q:'',status,locationId,vendorId,equipmentId}):stock

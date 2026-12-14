@@ -145,7 +145,7 @@ describe('expired stock operational safeguards', () => {
   it('keeps expired stock available for explicit write-off but hides it from normal inventory', () => {
     const inventory = read('components/inventory-view.tsx')
     const reports = read('components/reports-view.tsx')
-    expect(inventory).toContain("isVisibleLot(lot, lotStatus)")
+    expect(inventory).toContain("isVisibleLot(lot, lotStatus, showEmpty)")
     expect(inventory).toContain("lotStatus={status}")
     expect(read('lib/bm/stock-inventory-filter.ts')).toContain("lotStatus==='expired'||lotStatus==='expiring'")
     expect(reports).toContain('DiscardExpiredDialog')
