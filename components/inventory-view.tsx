@@ -5,6 +5,7 @@ import { ArrowDownToLine, ArrowUpFromLine, FileDown, History, MoveRight, Package
 import type { BmActor, StockItem, StockLot, StockTransaction, StockWorkspace } from '@/lib/bm/types'
 import { formatDate, formatDateTime, formatQuantity } from '@/lib/bm/rules'
 import { stockItemMatchesVendor } from '@/lib/bm/stock-vendor-filter'
+import { getItemTransactions } from '@/lib/bm/item-ledger'
 import { printLotLabel } from '@/lib/bm/label-print'
 import { api, Button, Card, Field, Input, Notice, PageHeader, Select } from '@/components/ui'
 import { Pagination, usePagination } from '@/components/pagination'
@@ -42,7 +43,7 @@ export function InventoryView({ actor, initialData, defaultLocationId }: { actor
   const itemPagination = usePagination(visibleItems.length, INVENTORY_PAGE_SIZE)
   const pagedItems = visibleItems.slice(itemPagination.start, itemPagination.end)
   const selectedItem = visibleItems.find((item) => item.id === selectedItemId) ?? visibleItems[0] ?? null
-  const itemTransactions = selectedItem ? data.transactions.filter((tx) => tx.lines.some((line) => line.itemId === selectedItem.id)) : []
+  const itemTransactions = useMemo(() => selectedItem ? getItemTransactions(data.transactions, selectedItem.id) : [], [data.transactions, selectedItem])
 
   function selectItem(item: StockItem) {
     setSelectedItemId(item.id)
@@ -61,10 +62,11 @@ export function InventoryView({ actor, initialData, defaultLocationId }: { actor
   }
 
   async function reverse(transaction: StockTransaction) {
-    const reason = window.prompt(`Reverse ${transaction.transactionType}?`)
+    if (!selectedItem || !transaction.canReverse) return
+    const reason = window.prompt(`Reverse ${transaction.transactionType} (${selectedItem.itemCode})?`)
     if (!reason?.trim()) return
     try {
-      const result = await api<{ stock: StockWorkspace }>(`/api/stock/transactions/${transaction.id}/reverse`, { method: 'POST', body: JSON.stringify({ reason }) })
+      const result = await api<{ stock: StockWorkspace }>(`/api/stock/transactions/${transaction.id}/reverse`, { method: 'POST', body: JSON.stringify({ reason, itemId: selectedItem.id }) })
       setData(result.stock)
       setNotice({ tone: 'success', text: 'Reverse transaction แล้ว' })
     } catch (error) {
@@ -362,11 +364,11 @@ function LotEditDialog({ item, lot, onClose, onSaved, onError }: { item: StockIt
 }
 
 function TransactionRow({ actor, transaction, onReverse }: { actor: BmActor; transaction: StockTransaction; onReverse: () => void }) {
-  const first = transaction.lines[0]
+  const lotNumbers = [...new Set(transaction.lines.map((line) => line.lotNumber))]
   return <div className="border-b border-[#edf2f2] px-4 py-3 last:border-0">
     <div className="flex flex-wrap items-start justify-between gap-2">
-      <div><div className="flex flex-wrap items-center gap-2"><MovementBadge type={transaction.transactionType} /><span className="mono text-xs font-bold text-[#55727c]">{first?.lotNumber ?? '-'}</span>{transaction.reversedByTransactionId ? <span className="rounded bg-[#f2f5f5] px-1.5 py-0.5 text-[9px] font-bold text-[#87999e]">REVERSED</span> : null}</div><p className="mt-1 text-[11px] text-[#91a3a7]">{formatDateTime(transaction.createdAt)} · {transaction.createdByName ?? '-'}</p></div>
-      <div className="text-right">{transaction.lines.map((line, index) => <p key={index} className={`mono text-sm font-bold ${line.quantity > 0 ? 'text-[#0b7f76]' : 'text-[#be3d49]'}`}>{line.quantity > 0 ? '+' : ''}{formatQuantity(line.quantity)} {line.unit} · {line.locationCode}</p>)}{actor.role === 'Admin' && transaction.canReverse ? <button onClick={onReverse} className="mt-1 inline-flex items-center gap-1 text-[10px] font-bold text-[#789097] hover:text-[#be3d49]"><RotateCcw className="size-3" /> Reverse</button> : null}</div>
+      <div><div className="flex flex-wrap items-center gap-2"><MovementBadge type={transaction.transactionType} /><span className="mono text-xs font-bold text-[#55727c]">{lotNumbers.length === 1 ? lotNumbers[0] : `${lotNumbers.length} Lots`}</span>{transaction.reversedByTransactionId ? <span className="rounded bg-[#f2f5f5] px-1.5 py-0.5 text-[9px] font-bold text-[#87999e]">REVERSED</span> : null}</div><p className="mt-1 text-[11px] text-[#91a3a7]">{formatDateTime(transaction.createdAt)} · {transaction.createdByName ?? '-'}</p></div>
+      <div className="text-right">{transaction.lines.map((line, index) => <p key={index} className={`mono text-sm font-bold ${line.quantity > 0 ? 'text-[#0b7f76]' : 'text-[#be3d49]'}`}>{lotNumbers.length > 1 ? `${line.lotNumber} · ` : ''}{line.quantity > 0 ? '+' : ''}{formatQuantity(line.quantity)} {line.unit} · {line.locationCode}</p>)}{actor.role === 'Admin' && transaction.canReverse ? <button type="button" onClick={onReverse} className="mt-1 inline-flex items-center gap-1 text-[10px] font-bold text-[#789097] hover:text-[#be3d49]"><RotateCcw className="size-3" /> Reverse</button> : null}</div>
     </div>
     {transaction.purpose || transaction.reference || transaction.note ? <p className="mt-2 text-[11px] leading-5 text-[#7f9398]">{transaction.purpose ? `Purpose: ${transaction.purpose}` : ''}{transaction.reference ? ` · Ref: ${transaction.reference}` : ''}{transaction.note ? ` · ${transaction.note}` : ''}</p> : null}
   </div>
