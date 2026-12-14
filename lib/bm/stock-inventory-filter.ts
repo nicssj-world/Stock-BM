@@ -20,5 +20,5 @@ export function filterInventoryItems(items:StockItem[],filters:InventoryFilters)
 }
 export function filterInventoryWorkspace(workspace:StockWorkspace,filters:InventoryFilters){
   const items=filterInventoryItems(workspace.items,filters),status=filters.status
-  return {...workspace,items:items.map(item=>status==='expired'||status==='expiring'?{...item,lots:item.lots.filter(lot=>lot.expiryState===status)}:item)}
+  return {...workspace,items:items.map(item=>status==='expired'||status==='expiring'?{...item,lots:item.lots.filter(lot=>lot.expiryState===status && lot.totalOnHand>0)}:item)}
 }

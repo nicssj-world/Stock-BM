@@ -64,6 +64,15 @@ begin
   if v_role <> 'Admin' then raise exception 'Admin permission required for stock reversal'; end if;
   if nullif(trim(coalesce(p_reason, '')), '') is null then raise exception 'Reversal reason is required'; end if;
 
+  -- Serialize HPV distribution cancellation with returns against the same distribution.
+  perform 1 from public.bm_hpv_kit_distributions d where d.stock_transaction_id=p_transaction order by d.id for update;
+  if exists(
+    select 1 from public.bm_hpv_kit_distributions d
+    join public.bm_hpv_kit_return_lines rl on rl.distribution_id=d.id
+    join public.bm_hpv_kit_returns kr on kr.id=rl.return_id
+    where d.stock_transaction_id=p_transaction
+      and not exists(select 1 from public.bm_stock_transactions rv where rv.source_transaction_id=kr.stock_transaction_id)
+  ) then raise exception 'Cannot reverse HPV distribution with active kit returns'; end if;
   select * into v_source from public.bm_stock_transactions where id = p_transaction for update;
   if not found then raise exception 'BM stock transaction not found'; end if;
   if v_source.transaction_type = 'reversal' then raise exception 'Reversal transactions cannot be reversed'; end if;
@@ -122,15 +131,19 @@ begin
     select 1 from jsonb_to_recordset(p_lines) as x(distribution_id uuid,distribution_line_id uuid,lot_id uuid,location_id uuid,quantity numeric)
     left join public.bm_hpv_kit_distributions d on d.id=x.distribution_id
     left join public.bm_hpv_kit_distribution_lines dl on dl.id=x.distribution_line_id and dl.distribution_id=d.id
-    where d.id is null or d.site_id<>p_site_id or dl.id is null or dl.stock_lot_id is distinct from x.lot_id
-      or dl.stock_location_id is distinct from x.location_id or x.quantity is null or x.quantity<=0 or x.quantity<>trunc(x.quantity)
+    where d.id is null or d.site_id is distinct from p_site_id
+      or (x.distribution_line_id is not null and (dl.id is null or dl.stock_lot_id is distinct from x.lot_id or dl.stock_location_id is distinct from x.location_id))
+      or (x.distribution_line_id is null and (d.stock_lot_id is distinct from x.lot_id or d.stock_location_id is distinct from x.location_id
+        or exists(select 1 from public.bm_hpv_kit_distribution_lines z where z.distribution_id=d.id)))
+      or x.quantity is null or x.quantity<=0 or x.quantity<>trunc(x.quantity)
       or exists(select 1 from public.bm_stock_transactions rv where rv.source_transaction_id=d.stock_transaction_id)
-      or x.quantity > dl.quantity - coalesce((
+      or x.quantity > coalesce(dl.quantity,d.quantity) - coalesce((
         select sum(rl.quantity) from public.bm_hpv_kit_return_lines rl join public.bm_hpv_kit_returns kr on kr.id=rl.return_id
-        where rl.distribution_line_id=dl.id and not exists(select 1 from public.bm_stock_transactions rv where rv.source_transaction_id=kr.stock_transaction_id)
+        where rl.distribution_id=d.id and rl.distribution_line_id is not distinct from x.distribution_line_id
+          and not exists(select 1 from public.bm_stock_transactions rv where rv.source_transaction_id=kr.stock_transaction_id)
       ),0)
   ) then raise exception 'Return exceeds remaining active issued stock or references a reversed distribution'; end if;
-  if exists(select 1 from jsonb_to_recordset(p_lines) as x(distribution_line_id uuid) group by x.distribution_line_id having count(*)>1)
+  if exists(select 1 from jsonb_to_recordset(p_lines) as x(distribution_id uuid,distribution_line_id uuid) group by x.distribution_id,x.distribution_line_id having count(*)>1)
     then raise exception 'Return each issued line only once per save'; end if;
 
   v_transaction := public.receive_bm_stock_bundle(

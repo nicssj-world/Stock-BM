@@ -17,7 +17,7 @@ import {
   SlidersHorizontal,
 } from 'lucide-react'
 import type { BmActor, StockItem, StockLot, StockWorkspace } from '@/lib/bm/types'
-import { formatDate, formatDateTime, formatQuantity, suggestedUsableLot, isLotExpired } from '@/lib/bm/rules'
+import { formatDate, formatQuantity, suggestedUsableLot, isLotExpired } from '@/lib/bm/rules'
 import { api, Button, Card, Field, Input, Notice, PageHeader, Select, Textarea } from '@/components/ui'
 import { StockHistoryPanel } from '@/components/stock-history-panel'
 import { StockMetric, StockMetricStrip, StockModuleShell, StockPanelTitle } from '@/components/stock-module-shell'

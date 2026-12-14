@@ -80,7 +80,7 @@ export async function getStockWorkspace(actor: BmActor, options: { includeTransa
     admin.from('bm_stock_items').select('*').order('item_code'),
     admin.from('bm_stock_lots').select('*').order('created_at'),
     includeTransactions
-      ? admin.from('bm_stock_transactions').select('*').order('created_at', { ascending: false }).limit(500)
+      ? admin.from('bm_stock_transactions').select('*').order('created_at', { ascending: false }).order('id', { ascending: false }).limit(500)
       : Promise.resolve({ data: [], error: null }),
     admin.from('bm_stock_lot_location_balances').select('lot_id,location_id,on_hand'),
     admin.from('bm_portal_equipment_refs').select('portal_equipment_id,lab_code,name,status').order('lab_code'),

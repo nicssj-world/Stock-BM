@@ -456,8 +456,13 @@ export async function cancelHpvDistribution(id: string, reason: string, actor: B
     fail(reverseError)
   }
 
-  const { error } = await admin.from('bm_hpv_kit_distributions').delete().eq('id', id)
-  fail(error)
+  // Retain linked historical returns and the cancelled distribution for traceability.
+  const {data:linkedReturns,error:linkedReturnError}=await admin.from('bm_hpv_kit_return_lines').select('id').eq('distribution_id',id).limit(1)
+  fail(linkedReturnError)
+  if(!linkedReturns?.length){
+    const {error}=await admin.from('bm_hpv_kit_distributions').delete().eq('id',id)
+    fail(error)
+  }
   await writeAudit(actor, 'hpv.distribution.cancel', 'hpv-distribution', id, {
     reason,
     stockAlreadyReversed: Boolean(alreadyReversed),

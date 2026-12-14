@@ -12,6 +12,8 @@ declare
   v_issue_tx uuid;
   v_return_id uuid;
   v_return_tx uuid;
+  v_second_return_id uuid;
+  v_second_return_tx uuid;
   v_before_balance numeric;
   v_after_balance numeric;
   v_movement_quantity numeric;
@@ -82,7 +84,21 @@ begin
   ) then
     raise exception 'L0-7: return transaction is not a receive';
   end if;
+  -- A reversed return must stop consuming the available quantity.
+  perform public.reverse_bm_stock_transaction(v_return_tx,'L0-7 reverse return',v_actor);
+  v_second_return_id := public.return_hpv_kit_bundle(v_site,'2026-09-18',
+    jsonb_build_array(jsonb_build_object('distribution_id',v_distribution,'distribution_line_id',null,'lot_id',v_lot,'location_id',v_location,'quantity',2)),
+    'L0-7 re-return',null,v_actor);
+  select stock_transaction_id into v_second_return_tx from public.bm_hpv_kit_returns where id=v_second_return_id;
+  if v_second_return_tx is null or public.bm_lot_location_balance(v_lot,v_location)<>v_before_balance+10 then
+    raise exception 'L0-7: reversed return still consumes return capacity';
+  end if;
+  -- Restore the test's original net quantity for downstream fixtures.
+  perform public.reverse_bm_stock_transaction(v_second_return_tx,'L0-7 cleanup re-return',v_actor);
+  perform public.return_hpv_kit_bundle(v_site,'2026-09-18',
+    jsonb_build_array(jsonb_build_object('distribution_id',v_distribution,'distribution_line_id',null,'lot_id',v_lot,'location_id',v_location,'quantity',1)),
+    'L0-7 restore original quantity',null,v_actor);
 end;
-$$;
+$;
 
 select 'L0-7 PASS' as verification;

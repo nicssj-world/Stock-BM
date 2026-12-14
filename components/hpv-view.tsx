@@ -537,7 +537,7 @@ function DistributionTab({
                   <div className="flex items-center gap-1.5">
                     {dist.isReversed ? <span className="rounded border border-[#d6e0e1] bg-[#f3f6f6] px-2 py-1 text-[10px] font-bold text-[#71878c]">ยกเลิกแล้ว</span> : null}
                     <DistributionAttachmentActions distributionId={dist.id} canDelete={actor.role === 'Admin'} onError={(text) => onNotice({ tone: 'danger', text })} />
-                    {actor.role === 'Admin' ? <button onClick={() => cancelDistribution(dist)} disabled={busy} className="flex items-center gap-1 rounded border border-red-200 bg-red-50 px-2 py-1 text-[10px] font-bold text-red-500 hover:bg-red-100 disabled:opacity-40"><X className="size-3" /> {dist.isReversed ? 'ลบประวัติ' : 'ยกเลิก'}</button> : null}
+                    {actor.role === 'Admin' && !(dist.isReversed && data.kitReturns.some(ret=>ret.lines.some(line=>line.distributionId===dist.id))) ? <button onClick={() => cancelDistribution(dist)} disabled={busy} className="flex items-center gap-1 rounded border border-red-200 bg-red-50 px-2 py-1 text-[10px] font-bold text-red-500 hover:bg-red-100 disabled:opacity-40"><X className="size-3" /> {dist.isReversed ? 'ลบประวัติ' : 'ยกเลิก'}</button> : null}
                   </div>
                 </td>
               </tr>
