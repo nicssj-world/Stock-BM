@@ -1,17 +1,23 @@
 'use client'
 import { useEffect, useRef, useState } from 'react'
 import { Printer, X } from 'lucide-react'
-import { BOX_LABEL_MAX, isBoxLabelTotal } from '@/lib/bm/box-label'
+import { BOX_LABEL_MAX, isBoxLabelTotal, isBoxLabelDate, formatBoxLabelDate } from '@/lib/bm/box-label'
+import { todayBangkok } from '@/lib/bm/rules'
 import { Button, Field, Input, Notice } from '@/components/ui'
 
 export function BoxLabelDialog({ onClose }: { onClose: () => void }) {
   const [input, setInput] = useState('')
-  const [loaded, setLoaded] = useState<number | null>(null)
+  const [receivedDate,setReceivedDate]=useState(todayBangkok)
+  const [loaded, setLoaded] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [retry, setRetry] = useState(0)
   const frame = useRef<HTMLIFrameElement>(null)
   const total = /^\d+$/.test(input) ? Number(input) : NaN
-  const valid = isBoxLabelTotal(total)
+  const today = todayBangkok()
+  const validTotal = isBoxLabelTotal(total)
+  const validDate = isBoxLabelDate(receivedDate) && receivedDate <= today
+  const valid = validTotal && validDate
+  const previewKey = total+':'+receivedDate
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
     window.addEventListener('keydown', onKey)
@@ -19,8 +25,9 @@ export function BoxLabelDialog({ onClose }: { onClose: () => void }) {
   }, [onClose])
   function previewLoaded() {
     try {
-      if (frame.current?.contentDocument?.documentElement.dataset.boxLabelTotal === String(total)) {
-        setLoaded(total); setError('')
+      const metadata=frame.current?.contentDocument?.documentElement.dataset
+      if (metadata?.boxLabelTotal === String(total) && metadata.boxLabelDate === receivedDate) {
+        setLoaded(previewKey); setError('')
       } else {
         setLoaded(null); setError('โหลดตัวอย่างฉลากไม่สำเร็จ กรุณาลองใหม่')
       }
@@ -29,7 +36,7 @@ export function BoxLabelDialog({ onClose }: { onClose: () => void }) {
     }
   }
   function print() {
-    if (!valid || loaded !== total) return
+    if (!valid || loaded !== previewKey) return
     const target = frame.current?.contentWindow
     if (!target) return
     try { target.focus(); target.print() } catch { setError('ไม่สามารถเปิดหน้าต่างพิมพ์ได้ กรุณาลองใหม่') }
@@ -44,12 +51,19 @@ export function BoxLabelDialog({ onClose }: { onClose: () => void }) {
         <Field label="จำนวนทั้งหมด (กล่อง)">
           <Input autoFocus type="number" inputMode="numeric" min={1} max={BOX_LABEL_MAX} step={1} value={input} onChange={e=>{setInput(e.target.value);setLoaded(null);setError('')}}/>
         </Field>
-        {valid ? <iframe key={total+':'+retry} ref={frame} title="ตัวอย่างฉลากกล่อง" src={'/api/stock/box-labels?total='+total} onLoad={previewLoaded} className="h-64 w-full rounded border border-[#d6e2e3] bg-white"/> : <p className="text-xs text-[#789097]" role={input?'alert':undefined}>กรอกจำนวนทั้งหมด 1–{BOX_LABEL_MAX} กล่อง</p>}
-        {valid && !error && loaded!==total ? <p role="status" className="text-xs text-[#789097]">กำลังโหลดตัวอย่าง…</p>:null}
+        <Field label="วันที่รับ">
+          <div className="flex items-center gap-2">
+            <Input type="date" min="1000-01-01" max={today} required value={receivedDate} onChange={e=>{setReceivedDate(e.target.value);setLoaded(null);setError('')}}/>
+            <Button type="button" variant="secondary" onClick={()=>{const next=todayBangkok();if(next!==receivedDate){setReceivedDate(next);setLoaded(null);setError('')}}}>วันนี้</Button>
+          </div>
+          <p className="mt-1 text-xs text-[#55727c]">{validDate?'วันที่บนฉลาก: '+formatBoxLabelDate(receivedDate):'เลือกวันที่รับที่ถูกต้องและไม่เกินวันนี้'}</p>
+        </Field>
+        {valid ? <iframe key={previewKey+':'+retry} ref={frame} title="ตัวอย่างฉลากกล่อง" src={'/api/stock/box-labels?'+new URLSearchParams({total:String(total),receivedDate})} onLoad={previewLoaded} className="h-64 w-full rounded border border-[#d6e2e3] bg-white"/> : !validTotal ? <p className="text-xs text-[#789097]" role={input?'alert':undefined}>กรอกจำนวนทั้งหมด 1–{BOX_LABEL_MAX} กล่อง</p> : null}
+        {valid && !error && loaded!==previewKey ? <p role="status" className="text-xs text-[#789097]">กำลังโหลดตัวอย่าง…</p>:null}
         {error?<><Notice tone="danger">{error}</Notice><Button type="button" variant="secondary" onClick={()=>{setError('');setLoaded(null);setRetry(v=>v+1)}}>ลองใหม่</Button></>:null}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#e0e9ea] pt-3">
           <span className="text-xs text-[#55727c]" aria-live="polite">{valid?`${total} ฉลาก · ${Math.ceil(total/2)} ดวง (50 × 20 มม.)`:''}</span>
-          <div className="flex gap-2"><Button type="button" variant="ghost" onClick={onClose}>ปิด</Button><Button type="submit" disabled={!valid||loaded!==total}><Printer className="size-4"/> พิมพ์</Button></div>
+          <div className="flex gap-2"><Button type="button" variant="ghost" onClick={onClose}>ปิด</Button><Button type="submit" disabled={!valid||loaded!==previewKey}><Printer className="size-4"/> พิมพ์</Button></div>
         </div>
       </form>
     </div>

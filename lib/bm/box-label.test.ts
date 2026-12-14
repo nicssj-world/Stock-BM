@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 const calls=vi.hoisted(()=>({auth:vi.fn()}))
 vi.mock('@/lib/server/auth',()=>({requireStockOperator:calls.auth}))
-import { buildBoxLabelsHtml, isBoxLabelTotal } from './box-label'
+import { buildBoxLabelsHtml, isBoxLabelTotal, isBoxLabelDate, formatBoxLabelDate } from './box-label'
 import { GET } from '@/app/api/stock/box-labels/route'
 import { HttpError } from '@/lib/server/errors'
 const halves=(html:string)=>[...html.matchAll(/<div class="half[^"]*">(.*?)<\/div><!--\/half-->/g)].map(m=>m[1].replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim())
@@ -44,6 +44,21 @@ describe('protected box label print document',()=>{
       expect(r.headers.get('cache-control')).toBe('no-store')
       expect(r.headers.get('content-security-policy')).toContain("default-src 'none'")
       expect(calls.auth).toHaveBeenCalledOnce()
+    }finally{vi.useRealTimers()}
+  })
+  it('uses the selected received date on every label and identifies the preview',async()=>{
+    vi.useFakeTimers();vi.setSystemTime(new Date('2026-12-14T06:00:00Z'))
+    try{
+      const r=await get('?total=3&receivedDate=2026-12-09')
+      expect(r.status).toBe(200)
+      const html=await r.text()
+      expect(halves(html)).toEqual(['1/3 วันที่รับ: 09/12/2569','2/3 วันที่รับ: 09/12/2569','3/3 วันที่รับ: 09/12/2569',''])
+      expect(html).toContain('data-box-label-date="2026-12-09"')
+      expect(html).toContain('data-box-label-total="3"')
+      for(const date of ['', '2026-02-31','2569-12-09','2026-12-15','invalid'])expect((await get('?total=2&receivedDate='+date)).status).toBe(422)
+      expect(isBoxLabelDate('2024-02-29')).toBe(true)
+      expect(isBoxLabelDate('2025-02-29')).toBe(false)
+      expect(formatBoxLabelDate('2024-02-29')).toBe('29/02/2567')
     }finally{vi.useRealTimers()}
   })
   it('rejects malformed totals and non-stock roles',async()=>{
