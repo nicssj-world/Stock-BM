@@ -1,27 +1,25 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   ArrowDownToLine,
   ArrowUpFromLine,
   CalendarDays,
   CheckCircle2,
-  Download,
   Hash,
   History,
   MapPin,
   MoveRight,
   PackageSearch,
-  RotateCcw,
   Save,
   ScanLine,
   Search,
   SlidersHorizontal,
 } from 'lucide-react'
-import type { BmActor, StockItem, StockLot, StockTransaction, StockWorkspace } from '@/lib/bm/types'
+import type { BmActor, StockItem, StockLot, StockWorkspace } from '@/lib/bm/types'
 import { formatDate, formatDateTime, formatQuantity, suggestedUsableLot, isLotExpired } from '@/lib/bm/rules'
-import { api, Button, Card, Field, Input, Loading, Notice, PageHeader, Select, Textarea } from '@/components/ui'
-import { Pagination, usePagination } from '@/components/pagination'
+import { api, Button, Card, Field, Input, Notice, PageHeader, Select, Textarea } from '@/components/ui'
+import { StockHistoryPanel } from '@/components/stock-history-panel'
 import { StockMetric, StockMetricStrip, StockModuleShell, StockPanelTitle } from '@/components/stock-module-shell'
 
 type Mode = 'receive' | 'issue' | 'move' | 'adjust' | 'history'
@@ -38,18 +36,6 @@ const ALL_TABS: { mode: Mode; label: string; icon: typeof ArrowDownToLine; admin
   { mode: 'adjust', label: 'ปรับยอด', icon: SlidersHorizontal, adminOnly: true },
   { mode: 'history', label: 'History', icon: History },
 ]
-
-function downloadCsv(filename: string, rows: string[][]) {
-  const bom = '﻿'
-  const content = bom + rows.map((row) => row.map((cell) => `"${String(cell ?? '').replace(/"/g, '""')}"`).join(',')).join('\n')
-  const blob = new Blob([content], { type: 'text/csv;charset=utf-8;' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = filename
-  a.click()
-  URL.revokeObjectURL(url)
-}
 
 function defaultLocationForItem(item: StockItem | undefined, locations: StockWorkspace['locations'], fallbackLocationId: string) {
   const linkedLocationId = item?.locationIds?.find((id) => locations.some((location) => location.id === id))
@@ -129,7 +115,6 @@ export function TransactionView({
   defaultLotId,
   defaultLocationId,
   useLastMode,
-  initialHistoryLoaded,
 }: {
   actor?: BmActor
   initialMode: Mode
@@ -138,14 +123,10 @@ export function TransactionView({
   defaultLotId?: string
   defaultLocationId?: string
   useLastMode?: boolean
-  initialHistoryLoaded?: boolean
 }) {
   const [mode, setMode] = useState<Mode>(initialMode)
   const [data, setData] = useState(initialData)
   const [notice, setNotice] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null)
-  const [historyLoaded, setHistoryLoaded] = useState(Boolean(initialHistoryLoaded))
-  const [historyLoading, setHistoryLoading] = useState(false)
-  const historyLoadStarted = useRef(Boolean(initialHistoryLoaded))
   const activeItems = data.items.filter((item) => item.isActive)
   const activeLocations = data.locations.filter((location) => location.isActive)
   const visibleTabs = ALL_TABS.filter((tab) => !tab.adminOnly || actor?.role === 'Admin')
@@ -159,7 +140,7 @@ export function TransactionView({
     mode === 'receive' ? 'รับน้ำยาเข้าคลังด้วยหน้าจอมือถือ เลือก item, location, lot และจำนวน'
     : mode === 'issue' ? 'ตัด stock จาก lot และ location ที่มีของคงเหลือ จะระบุ purpose หรือเว้นว่างก็ได้'
     : mode === 'adjust' ? 'ปรับยอด stock โดยตรง (สำหรับ Admin) เช่น นับ physical ไม่ตรงระบบ หรือของเสีย'
-    : mode === 'history' ? (historyLoaded ? `${data.transactions.length} transactions — กรองและ export CSV ได้` : 'โหลดประวัติเมื่อเปิดแท็บ เพื่อลดเวลาเปิดหน้า Receive/Issue')
+    : mode === 'history' ? 'ประวัติครบทุก Transaction — ค้นหา กรองวันที่ และ export CSV ได้'
     : 'ย้ายยอดคงเหลือระหว่าง location'
 
   useEffect(() => {
@@ -179,31 +160,6 @@ export function TransactionView({
     return () => window.clearTimeout(timer)
   }, [initialMode, useLastMode])
 
-  useEffect(() => {
-    if (mode !== 'history' || historyLoaded || historyLoadStarted.current) return
-    let started = false
-    const timer = window.setTimeout(() => {
-      started = true
-      historyLoadStarted.current = true
-      setHistoryLoading(true)
-      api<{ transactions: StockTransaction[] }>('/api/stock/history')
-        .then((result) => {
-          setData((current) => ({ ...current, transactions: result.transactions }))
-          setHistoryLoaded(true)
-        })
-        .catch((error) => {
-          historyLoadStarted.current = false
-          setNotice({ tone: 'danger', text: error instanceof Error ? error.message : 'โหลด history ไม่สำเร็จ' })
-        })
-        .finally(() => {
-          setHistoryLoading(false)
-        })
-    }, 0)
-    return () => {
-      if (!started) window.clearTimeout(timer)
-    }
-  }, [historyLoaded, mode])
-
   const workflow = mode === 'receive' ? (
     <ReceiveForm items={activeItems} locations={activeLocations} defaultItemId={defaultItemId} defaultLocationId={defaultLocationId} onSaved={(stock) => { setData(stock); setNotice({ tone: 'success', text: 'บันทึกรับเข้าแล้ว / Receive saved' }) }} onError={(text) => setNotice({ tone: 'danger', text })} />
   ) : mode === 'issue' ? (
@@ -221,7 +177,7 @@ export function TransactionView({
         <StockMetric label="Active items" value={data.activeItemCount} detail="พร้อมทำรายการ" />
         <StockMetric label="Low stock" value={data.lowStockItemCount} detail="ต้องติดตาม" tone={data.lowStockItemCount ? 'danger' : 'ok'} />
         <StockMetric label="Locations" value={data.locationCount} detail="จุดจัดเก็บที่เปิดใช้" tone="neutral" />
-        <StockMetric label="Mode" value={mode === 'history' ? data.transactions.length : title.split(' / ')[0]} detail={mode === 'history' ? 'รายการที่โหลดแล้ว' : 'กำลังทำรายการ'} tone={mode === 'adjust' ? 'warning' : 'ok'} />
+        <StockMetric label="Mode" value={mode === 'history' ? 'History' : title.split(' / ')[0]} detail={mode === 'history' ? 'ค้นหาประวัติทั้งหมด' : 'กำลังทำรายการ'} tone={mode === 'adjust' ? 'warning' : 'ok'} />
       </StockMetricStrip>
       <div className="inline-flex flex-wrap gap-1 rounded-lg border border-[#d6e2e3] bg-white p-1" role="tablist" aria-label="ประเภทการเคลื่อนไหว stock">
         {visibleTabs.map(({ mode: tabMode, label, icon: Icon }) => {
@@ -245,21 +201,7 @@ export function TransactionView({
         })}
       </div>
       {notice ? <Notice tone={notice.tone}>{notice.text}</Notice> : null}
-      {mode === 'history' && historyLoading ? (
-        <Card className="p-6"><Loading label="กำลังโหลดประวัติ / Loading history" /></Card>
-      ) : null}
-      {mode === 'history' && !historyLoading ? (
-        <HistoryTab
-          transactions={data.transactions}
-          actor={actor}
-          onSaved={(stock) => {
-            setData(stock)
-            setHistoryLoaded(true)
-            setNotice({ tone: 'success', text: 'Reverse transaction แล้ว' })
-          }}
-          onError={(text) => setNotice({ tone: 'danger', text })}
-        />
-      ) : null}
+      {mode === 'history' ? <StockHistoryPanel actor={actor} items={data.items} refreshKey={data} onSaved={stock=>{setData(stock);setNotice({tone:'success',text:'Reverse transaction แล้ว'})}} onError={text=>setNotice({tone:'danger',text})}/> : null}
       {mode !== 'history' ? <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_300px]">
         <div className="min-w-0">{workflow}</div>
         <MovementCommandPanel mode={mode} activeItems={activeItems.length} locations={activeLocations.length} />
@@ -749,137 +691,6 @@ function MoveForm({
         <div className="lg:col-span-2"><Button disabled={busy || !stockedItems.length}><Save className="size-4" /> บันทึก / Save</Button></div>
       </form>
     </Card>
-  )
-}
-
-function HistoryTab({
-  transactions,
-  actor,
-  onSaved,
-  onError,
-}: {
-  transactions: StockTransaction[]
-  actor?: BmActor
-  onSaved: (stock: StockWorkspace) => void
-  onError: (text: string) => void
-}) {
-  const [q, setQ] = useState('')
-  const [typeFilter, setTypeFilter] = useState('all')
-
-  const visible = useMemo(() => {
-    const term = q.trim().toLowerCase()
-    return transactions.filter((tx) => {
-      const typeOk = typeFilter === 'all' || tx.transactionType === typeFilter
-      const textOk = !term || tx.lines.some((line) =>
-        `${line.itemCode} ${line.itemName} ${line.lotNumber} ${tx.purpose ?? ''} ${tx.reference ?? ''}`.toLowerCase().includes(term),
-      )
-      return typeOk && textOk
-    })
-  }, [transactions, q, typeFilter])
-
-  const historyPagination = usePagination(visible.length, 20)
-  const pagedVisible = visible.slice(historyPagination.start, historyPagination.end)
-
-  function exportCsv() {
-    const rows = [
-      ['Date', 'Type', 'Item', 'Lot', 'Location', 'Qty', 'Purpose', 'Reference', 'Note', 'By'],
-      ...transactions.flatMap((tx) =>
-        tx.lines.map((line) => [
-          formatDateTime(tx.createdAt),
-          tx.transactionType,
-          `${line.itemCode} · ${line.itemName}`,
-          line.lotNumber,
-          line.locationCode,
-          String(line.quantity),
-          tx.purpose ?? '',
-          tx.reference ?? '',
-          tx.note ?? '',
-          tx.createdByName ?? '',
-        ]),
-      ),
-    ]
-    downloadCsv(`movements_${new Date().toISOString().slice(0, 10)}.csv`, rows)
-  }
-
-  async function reverse(tx: StockTransaction) {
-    const reason = window.prompt(`Reverse ${tx.transactionType}?\nกรอกเหตุผล:`)
-    if (!reason?.trim()) return
-    try {
-      const result = await api<{ stock: StockWorkspace }>(`/api/stock/transactions/${tx.id}/reverse`, {
-        method: 'POST',
-        body: JSON.stringify({ reason }),
-      })
-      onSaved(result.stock)
-    } catch (error) {
-      onError(error instanceof Error ? error.message : 'Reverse ไม่สำเร็จ')
-    }
-  }
-
-  return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-0 flex-1">
-          <Search className="absolute top-2.5 left-3 size-4 text-[#8ca1a5]" />
-          <Input value={q} onChange={(e) => setQ(e.target.value)} className="pl-9" placeholder="ค้น item, lot, purpose, reference" />
-        </div>
-        <Select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
-          <option value="all">All types</option>
-          <option value="receive">Receive</option>
-          <option value="issue">Issue</option>
-          <option value="move">Move</option>
-          <option value="adjustment">Adjustment</option>
-          <option value="reversal">Reversal</option>
-        </Select>
-        <Button variant="secondary" onClick={exportCsv}><Download className="size-4" /> Export CSV</Button>
-        <span className="text-xs text-[#789097]">{visible.length} / {transactions.length}</span>
-      </div>
-      <Card className="overflow-hidden">
-        <div className="divide-y divide-[#edf2f2]">
-          {pagedVisible.map((tx) => <HistoryRow key={tx.id} transaction={tx} actor={actor} onReverse={() => void reverse(tx)} />)}
-          {!visible.length ? <p className="px-4 py-14 text-center text-sm text-[#91a4a9]">ไม่มีรายการ</p> : null}
-        </div>
-        {visible.length > 20 ? <Pagination {...historyPagination} total={visible.length} onChange={historyPagination.setPage} /> : null}
-      </Card>
-    </div>
-  )
-}
-
-function HistoryRow({ transaction, actor, onReverse }: { transaction: StockTransaction; actor?: BmActor; onReverse: () => void }) {
-  const first = transaction.lines[0]
-  const badgeStyles: Record<StockTransaction['transactionType'], string> = {
-    receive: 'bg-[#eef8f5] text-[#0b7f76]',
-    issue: 'bg-[#fff1f2] text-[#b33b46]',
-    move: 'bg-[#eef3ff] text-[#4568a3]',
-    adjustment: 'bg-[#fff8e8] text-[#a76511]',
-    reversal: 'bg-[#f2f5f5] text-[#6d8085]',
-  }
-  return (
-    <div className="px-4 py-3">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${badgeStyles[transaction.transactionType]}`}>{transaction.transactionType}</span>
-            <span className="mono text-xs font-bold text-[#55727c]">{first?.lotNumber ?? '-'}</span>
-            {transaction.reversedByTransactionId ? <span className="rounded bg-[#f2f5f5] px-1.5 py-0.5 text-[9px] font-bold text-[#87999e]">REVERSED</span> : null}
-          </div>
-          <p className="mt-1 text-[11px] text-[#91a3a7]">{formatDateTime(transaction.createdAt)} · {transaction.createdByName ?? '-'}</p>
-          {first ? <p className="mt-0.5 text-xs font-semibold text-[#55727c]">{first.itemCode} · {first.itemName}</p> : null}
-        </div>
-        <div className="text-right">
-          {transaction.lines.map((line, index) => (
-            <p key={index} className={`mono text-sm font-bold ${line.quantity > 0 ? 'text-[#0b7f76]' : 'text-[#be3d49]'}`}>
-              {line.quantity > 0 ? '+' : ''}{formatQuantity(line.quantity)} {line.unit} · {line.locationCode}
-            </p>
-          ))}
-          {actor?.role === 'Admin' && transaction.canReverse
-            ? <button onClick={onReverse} className="mt-1 inline-flex items-center gap-1 text-[10px] font-bold text-[#789097] hover:text-[#be3d49]"><RotateCcw className="size-3" /> Reverse</button>
-            : null}
-        </div>
-      </div>
-      {transaction.purpose || transaction.reference || transaction.note
-        ? <p className="mt-2 text-[11px] leading-5 text-[#7f9398]">{[transaction.purpose && `Purpose: ${transaction.purpose}`, transaction.reference && `Ref: ${transaction.reference}`, transaction.note].filter(Boolean).join(' · ')}</p>
-        : null}
-    </div>
   )
 }
 

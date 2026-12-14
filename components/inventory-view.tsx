@@ -1,11 +1,11 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowDownToLine, ArrowUpFromLine, FileDown, History, MoveRight, PackageCheck, PackageSearch, Pencil, Printer, RotateCcw, Trash2, X } from 'lucide-react'
-import type { BmActor, StockItem, StockLot, StockTransaction, StockWorkspace } from '@/lib/bm/types'
-import { formatDate, formatDateTime, formatQuantity } from '@/lib/bm/rules'
-import { stockItemMatchesVendor } from '@/lib/bm/stock-vendor-filter'
-import { getItemTransactions } from '@/lib/bm/item-ledger'
+import { ArrowDownToLine, ArrowUpFromLine, FileDown, History, MoveRight, PackageCheck, PackageSearch, Pencil, Printer, Trash2, X } from 'lucide-react'
+import type { BmActor, StockItem, StockLot, StockWorkspace } from '@/lib/bm/types'
+import { formatDate, formatQuantity } from '@/lib/bm/rules'
+import { filterInventoryItems } from '@/lib/bm/stock-inventory-filter'
+import { StockHistoryPanel } from '@/components/stock-history-panel'
 import { printLotLabel } from '@/lib/bm/label-print'
 import { api, Button, Card, Field, Input, Notice, PageHeader, Select } from '@/components/ui'
 import { Pagination, usePagination } from '@/components/pagination'
@@ -31,19 +31,10 @@ export function InventoryView({ actor, initialData, defaultLocationId }: { actor
   const [discardLot, setDiscardLot] = useState<{ item: StockItem; lot: StockLot } | null>(null)
   const [mobileDetailOpen, setMobileDetailOpen] = useState(false)
 
-  const visibleItems = useMemo(() => {
-    const term = q.trim().toLowerCase()
-    return data.items.filter((item) => {
-      const matches = !term || `${item.itemCode} ${item.name} ${item.categoryName}`.toLowerCase().includes(term)
-      const statusOk = (status === 'all' && item.isActive) || (status === 'low' && item.isLowStock) || (status === 'expiring' && item.lots.some((lot) => lot.totalOnHand > 0 && lot.expiryState === 'expiring')) || (status === 'expired' && item.lots.some((lot) => lot.totalOnHand > 0 && lot.expiryState === 'expired'))
-      const locationOk = locationFilter === 'all' || item.lots.some((lot) => lot.balances.some((balance) => balance.locationId === locationFilter && balance.onHand > 0))
-      return matches && statusOk && locationOk && stockItemMatchesVendor(item, vendorFilter)
-    })
-  }, [data.items, locationFilter, q, status, vendorFilter])
+  const visibleItems = useMemo(() => filterInventoryItems(data.items, { q, status, locationId:locationFilter, vendorId:vendorFilter }), [data.items, locationFilter, q, status, vendorFilter])
   const itemPagination = usePagination(visibleItems.length, INVENTORY_PAGE_SIZE)
   const pagedItems = visibleItems.slice(itemPagination.start, itemPagination.end)
   const selectedItem = visibleItems.find((item) => item.id === selectedItemId) ?? visibleItems[0] ?? null
-  const itemTransactions = useMemo(() => selectedItem ? getItemTransactions(data.transactions, selectedItem.id) : [], [data.transactions, selectedItem])
 
   function selectItem(item: StockItem) {
     setSelectedItemId(item.id)
@@ -57,42 +48,30 @@ export function InventoryView({ actor, initialData, defaultLocationId }: { actor
   }
 
   function exportHref(report: 'balances' | 'movements') {
-    const vendorQuery = vendorFilter === 'all' ? '' : `&vendorId=${encodeURIComponent(vendorFilter)}`
-    return `/api/stock/export?report=${report}${vendorQuery}`
+    return '/api/stock/export?' + new URLSearchParams({ report, scope:'inventory', q, status, locationId:locationFilter, vendorId:vendorFilter })
   }
-
-  async function reverse(transaction: StockTransaction) {
-    if (!selectedItem || !transaction.canReverse) return
-    const reason = window.prompt(`Reverse ${transaction.transactionType} (${selectedItem.itemCode})?`)
-    if (!reason?.trim()) return
-    try {
-      const result = await api<{ stock: StockWorkspace }>(`/api/stock/transactions/${transaction.id}/reverse`, { method: 'POST', body: JSON.stringify({ reason, itemId: selectedItem.id }) })
-      setData(result.stock)
-      setNotice({ tone: 'success', text: 'Reverse transaction แล้ว' })
-    } catch (error) {
-      setNotice({ tone: 'danger', text: error instanceof Error ? error.message : 'Reverse ไม่สำเร็จ' })
-    }
-  }
+  function onHistorySaved(stock:StockWorkspace) { setData(stock);setNotice({tone:'success',text:'Reverse transaction แล้ว'}) }
+  function onHistoryError(text:string) { setNotice({tone:'danger',text}) }
 
   return (
     <StockModuleShell className="pb-28 lg:pb-0">
       <PageHeader
         eyebrow="Stock control / live balance"
         title="คลังน้ำยา / Inventory"
-        description="ควบคุมยอดคงเหลือราย item, lot และ location พร้อม action ที่ต้องทำทันที"
+        description="ยอด On hand / Usable ตาม Location ที่เลือก · Minimum และ LOW เป็นเกณฑ์ทั้งคลัง"
         actions={<div className="flex flex-wrap gap-2"><Button onClick={() => { window.location.href = '/movements?mode=receive' }}><ArrowDownToLine className="size-4" /> รับเข้า</Button><Button variant="secondary" onClick={() => { window.location.href = '/movements?mode=issue' }}><ArrowUpFromLine className="size-4" /> ตัด stock</Button>{actor.role === 'Admin' ? <Button variant="ghost" onClick={() => { window.location.href = '/inventory/qr' }}><Printer className="size-4" /> QR</Button> : null}</div>}
       />
       <StockMetricStrip>
         <StockMetric label="Active items" value={data.activeItemCount} detail="รายการที่เปิดใช้งาน" tone="neutral" onClick={() => filterByStatus('all')} active={status === 'all'} />
-        <StockMetric label="Low stock" value={data.lowStockItemCount} detail="ต่ำกว่าขั้นต่ำ" tone={data.lowStockItemCount ? 'danger' : 'ok'} onClick={() => filterByStatus('low')} active={status === 'low'} />
+        <StockMetric label="Low stock" value={data.lowStockItemCount} detail="ถึงหรือต่ำกว่าขั้นต่ำ" tone={data.lowStockItemCount ? 'danger' : 'ok'} onClick={() => filterByStatus('low')} active={status === 'low'} />
         <StockMetric label="Expiring" value={data.expiringLotCount} detail="lot ใกล้หมดอายุ" tone={data.expiringLotCount ? 'warning' : 'ok'} onClick={() => filterByStatus('expiring')} active={status === 'expiring'} />
         <StockMetric label="Expired" value={data.expiredLotCount} detail="lot หมดอายุคงเหลือ" tone={data.expiredLotCount ? 'danger' : 'ok'} onClick={() => filterByStatus('expired')} active={status === 'expired'} />
       </StockMetricStrip>
       {notice ? <Notice tone={notice.tone}>{notice.text}</Notice> : null}
       <Card className="overflow-hidden rounded-xl">
         <div className="grid gap-2 border-b border-[#e0e9ea] bg-[#f8fcfb] p-3 lg:grid-cols-[minmax(0,1fr)_150px_170px_190px_auto]">
-          <div className="relative"><PackageSearch className="absolute top-2.5 left-3 size-4 text-[#8ca1a5]" /><Input value={q} onChange={(event) => setQ(event.target.value)} className="pl-9" placeholder="ค้นหา item code, ชื่อ, หมวดหมู่" /></div>
-          <Select value={status} onChange={(event) => setStatus(event.target.value)}>
+          <div className="relative"><PackageSearch className="absolute top-2.5 left-3 size-4 text-[#8ca1a5]" /><Input value={q} onChange={(event) => {setQ(event.target.value);itemPagination.setPage(1)}} className="pl-9" placeholder="ค้นหา item code, ชื่อ, หมวดหมู่" /></div>
+          <Select value={status} onChange={(event) => filterByStatus(event.target.value)}>
             <option value="all">All status</option>
             <option value="low">Low stock</option>
             <option value="expiring">Expiring</option>
@@ -102,7 +81,7 @@ export function InventoryView({ actor, initialData, defaultLocationId }: { actor
             <option value="all">ทุก Vendor</option>
             {(data.vendorOptions ?? []).map((vendor) => <option key={vendor.id} value={vendor.id}>{vendor.code} · {vendor.name}{vendor.isActive ? '' : ' (inactive)'}</option>)}
           </Select>
-          <Select value={locationFilter} onChange={(event) => setLocationFilter(event.target.value)}>
+          <Select value={locationFilter} onChange={(event) => {setLocationFilter(event.target.value);itemPagination.setPage(1)}}>
             <option value="all">All locations</option>
             {data.locations.map((location) => <option key={location.id} value={location.id}>{location.code} · {location.name}</option>)}
           </Select>
@@ -139,11 +118,11 @@ export function InventoryView({ actor, initialData, defaultLocationId }: { actor
             {!visibleItems.length ? <p className="px-4 py-14 text-center text-sm text-[#91a4a9]">ไม่พบรายการ</p> : null}
             {visibleItems.length > INVENTORY_PAGE_SIZE ? <Pagination {...itemPagination} total={visibleItems.length} onChange={itemPagination.setPage} /> : null}
           </div>
-          <div className="xl:sticky xl:top-5 xl:max-h-[calc(100vh-2.5rem)] xl:self-start xl:overflow-y-auto"><StockDetail expiredOnly={status === 'expired'} actor={actor} item={selectedItem} transactions={itemTransactions} locations={data.locations} onReverse={reverse} onLotAction={setActionLot} onEditLot={setEditLot} /></div>
+          <div className="xl:sticky xl:top-5 xl:max-h-[calc(100vh-2.5rem)] xl:self-start xl:overflow-y-auto"><StockDetail expiredOnly={status === 'expired'} actor={actor} item={selectedItem} locationFilter={locationFilter} refreshKey={data} locations={data.locations} onHistorySaved={onHistorySaved} onHistoryError={onHistoryError} onLotAction={setActionLot} onEditLot={setEditLot} /></div>
         </div>
       </Card>
-      {mobileDetailOpen && selectedItem ? <MobileItemDetailDrawer expiredOnly={status === 'expired'} actor={actor} item={selectedItem} transactions={itemTransactions} locations={data.locations} onReverse={reverse} onLotAction={setActionLot} onEditLot={setEditLot} onClose={() => setMobileDetailOpen(false)} /> : null}
-      {actionLot ? <LotActionSheet actor={actor} item={actionLot.item} lot={actionLot.lot} locations={data.locations} onEdit={() => { setEditLot(actionLot); setActionLot(null) }} onDiscard={() => { setDiscardLot(actionLot); setActionLot(null) }} onClose={() => setActionLot(null)} /> : null}
+      {mobileDetailOpen && selectedItem ? <MobileItemDetailDrawer expiredOnly={status === 'expired'} actor={actor} item={selectedItem} locationFilter={locationFilter} refreshKey={data} locations={data.locations} onHistorySaved={onHistorySaved} onHistoryError={onHistoryError} onLotAction={setActionLot} onEditLot={setEditLot} onClose={() => setMobileDetailOpen(false)} /> : null}
+      {actionLot ? <LotActionSheet actor={actor} item={actionLot.item} lot={actionLot.lot} locations={data.locations} onEdit={() => { setEditLot(actionLot); setActionLot(null) }} onDiscard={() => { const fullItem=data.items.find(i=>i.id===actionLot.item.id);const fullLot=fullItem?.lots.find(l=>l.id===actionLot.lot.id);if(fullItem && fullLot)setDiscardLot({item:fullItem,lot:fullLot});setActionLot(null) }} onClose={() => setActionLot(null)} /> : null}
       {discardLot ? <DiscardExpiredDialog item={discardLot.item} lot={discardLot.lot} onClose={() => setDiscardLot(null)} onDone={(stock, text) => { setData(stock); setDiscardLot(null); setNotice({ tone: 'success', text }) }} /> : null}
       {editLot ? <LotEditDialog item={editLot.item} lot={editLot.lot} onClose={() => setEditLot(null)} onSaved={(stock) => { setData(stock); setEditLot(null); setNotice({ tone: 'success', text: 'แก้ไข Lot และวันหมดอายุทั้งระบบแล้ว' }) }} onError={(text) => setNotice({ tone: 'danger', text })} /> : null}
     </StockModuleShell>
@@ -213,11 +192,9 @@ function MobileInventoryList({
   )
 }
 
-function StockDetail({ expiredOnly, actor, item, transactions, locations, onReverse, onLotAction, onEditLot }: { expiredOnly: boolean; actor: BmActor; item: StockItem | null; transactions: StockTransaction[]; locations: StockWorkspace['locations']; onReverse: (tx: StockTransaction) => void; onLotAction: (value: { item: StockItem; lot: StockLot }) => void; onEditLot: (value: { item: StockItem; lot: StockLot }) => void }) {
-  const ledgerPagination = usePagination(transactions.length, 15)
+function StockDetail({ expiredOnly, actor, item, locationFilter, refreshKey, locations, onHistorySaved, onHistoryError, onLotAction, onEditLot }: { expiredOnly: boolean; actor: BmActor; item: StockItem | null; locationFilter: string; refreshKey: StockWorkspace; locations: StockWorkspace['locations']; onHistorySaved: (stock: StockWorkspace) => void; onHistoryError: (text:string) => void; onLotAction: (value: { item: StockItem; lot: StockLot }) => void; onEditLot: (value: { item: StockItem; lot: StockLot }) => void }) {
   const [tab, setTab] = useState<'lots' | 'movements' | 'info'>('lots')
   if (!item) return <div className="flex min-h-[520px] items-center justify-center p-8 text-center"><div><PackageSearch className="mx-auto size-10 text-[#b6c6c9]" /><p className="mt-3 text-sm text-[#82979d]">ยังไม่มีสินค้า / No items</p></div></div>
-  const pagedTransactions = transactions.slice(ledgerPagination.start, ledgerPagination.end)
   return <div className="min-w-0 bg-[#fcfefe]">
     <div className="border-b border-[#e0e9ea] bg-[linear-gradient(115deg,#fafdfe,#eaf8f5)] px-5 py-5">
       <p className="mono text-[11px] font-bold tracking-[0.14em] text-[#0b7f76] uppercase">{item.itemCode}</p>
@@ -242,11 +219,7 @@ function StockDetail({ expiredOnly, actor, item, transactions, locations, onReve
     </section> : null}
     {tab === 'movements' ? <section>
       <div className="flex items-center gap-2 border-b border-[#edf2f2] px-4 py-3"><History className="size-4 text-[#0b7f76]" /><h3 className="font-bold text-[#173d50]">Movement ledger</h3></div>
-      <div>
-        {pagedTransactions.map((transaction) => <TransactionRow key={transaction.id} actor={actor} transaction={transaction} onReverse={() => onReverse(transaction)} />)}
-        {!transactions.length ? <p className="px-4 py-8 text-center text-sm text-[#91a4a9]">ยังไม่มี transaction</p> : null}
-      </div>
-      {transactions.length > 15 ? <Pagination {...ledgerPagination} total={transactions.length} onChange={ledgerPagination.setPage} /> : null}
+      <StockHistoryPanel key={item.id + ':' + locationFilter} actor={actor} itemId={item.id} unit={item.unit} locationId={locationFilter} refreshKey={refreshKey} onSaved={onHistorySaved} onError={onHistoryError}/>
     </section> : null}
     {tab === 'info' ? <section className="grid gap-3 p-4 sm:grid-cols-2">
       <InfoLine label="Category" value={item.categoryName} /><InfoLine label="Supplier" value={item.supplier ?? '-'} /><InfoLine label="Catalog no." value={item.catalogNo ?? '-'} /><InfoLine label="Manufacturer" value={item.manufacturer ?? '-'} /><InfoLine label="Storage" value={item.storageCondition ?? '-'} /><InfoLine label="Tracking" value={`${item.trackLot ? 'Lot' : 'No lot'} · ${item.trackExpiry ? 'Expiry' : 'No expiry'}`} />
@@ -254,8 +227,8 @@ function StockDetail({ expiredOnly, actor, item, transactions, locations, onReve
   </div>
 }
 
-function MobileItemDetailDrawer({ expiredOnly, actor, item, transactions, locations, onReverse, onLotAction, onEditLot, onClose }: { expiredOnly: boolean; actor: BmActor; item: StockItem; transactions: StockTransaction[]; locations: StockWorkspace['locations']; onReverse: (transaction: StockTransaction) => void; onLotAction: (value: { item: StockItem; lot: StockLot }) => void; onEditLot: (value: { item: StockItem; lot: StockLot }) => void; onClose: () => void }) {
-  return <div className="fixed inset-0 z-50 bg-[#08242b]/45 p-2 xl:hidden" onClick={onClose}><div className="mx-auto flex h-full max-w-2xl flex-col overflow-hidden rounded-xl border border-[#cadcda] bg-white shadow-2xl" onClick={(event) => event.stopPropagation()}><div className="flex items-center justify-between border-b border-[#e0e9ea] bg-[#f7fcfb] px-4 py-3"><div><p className="text-[10px] font-bold tracking-[0.14em] text-[#0b7f76] uppercase">Item detail</p><p className="mono mt-0.5 text-xs font-bold text-[#315763]">{item.itemCode}</p></div><button type="button" onClick={onClose} className="flex size-10 items-center justify-center rounded-lg text-[#58747d] hover:bg-[#eaf5f3]" aria-label="ปิดรายละเอียด"><X className="size-5" /></button></div><div className="min-h-0 flex-1 overflow-y-auto"><StockDetail expiredOnly={expiredOnly} actor={actor} item={item} transactions={transactions} locations={locations} onReverse={onReverse} onLotAction={onLotAction} onEditLot={onEditLot} /></div></div></div>
+function MobileItemDetailDrawer({ expiredOnly, actor, item, locationFilter, refreshKey, locations, onHistorySaved, onHistoryError, onLotAction, onEditLot, onClose }: { expiredOnly: boolean; actor: BmActor; item: StockItem; locationFilter: string; refreshKey: StockWorkspace; locations: StockWorkspace['locations']; onHistorySaved: (stock: StockWorkspace) => void; onHistoryError: (text:string) => void; onLotAction: (value: { item: StockItem; lot: StockLot }) => void; onEditLot: (value: { item: StockItem; lot: StockLot }) => void; onClose: () => void }) {
+  return <div className="fixed inset-0 z-50 bg-[#08242b]/45 p-2 xl:hidden" onClick={onClose}><div className="mx-auto flex h-full max-w-2xl flex-col overflow-hidden rounded-xl border border-[#cadcda] bg-white shadow-2xl" onClick={(event) => event.stopPropagation()}><div className="flex items-center justify-between border-b border-[#e0e9ea] bg-[#f7fcfb] px-4 py-3"><div><p className="text-[10px] font-bold tracking-[0.14em] text-[#0b7f76] uppercase">Item detail</p><p className="mono mt-0.5 text-xs font-bold text-[#315763]">{item.itemCode}</p></div><button type="button" onClick={onClose} className="flex size-10 items-center justify-center rounded-lg text-[#58747d] hover:bg-[#eaf5f3]" aria-label="ปิดรายละเอียด"><X className="size-5" /></button></div><div className="min-h-0 flex-1 overflow-y-auto"><StockDetail expiredOnly={expiredOnly} actor={actor} item={item} locationFilter={locationFilter} refreshKey={refreshKey} locations={locations} onHistorySaved={onHistorySaved} onHistoryError={onHistoryError} onLotAction={onLotAction} onEditLot={onEditLot} /></div></div></div>
 }
 
 function InfoLine({ label, value }: { label: string; value: string }) {
@@ -363,17 +336,6 @@ function LotEditDialog({ item, lot, onClose, onSaved, onError }: { item: StockIt
   </div>
 }
 
-function TransactionRow({ actor, transaction, onReverse }: { actor: BmActor; transaction: StockTransaction; onReverse: () => void }) {
-  const lotNumbers = [...new Set(transaction.lines.map((line) => line.lotNumber))]
-  return <div className="border-b border-[#edf2f2] px-4 py-3 last:border-0">
-    <div className="flex flex-wrap items-start justify-between gap-2">
-      <div><div className="flex flex-wrap items-center gap-2"><MovementBadge type={transaction.transactionType} /><span className="mono text-xs font-bold text-[#55727c]">{lotNumbers.length === 1 ? lotNumbers[0] : `${lotNumbers.length} Lots`}</span>{transaction.reversedByTransactionId ? <span className="rounded bg-[#f2f5f5] px-1.5 py-0.5 text-[9px] font-bold text-[#87999e]">REVERSED</span> : null}</div><p className="mt-1 text-[11px] text-[#91a3a7]">{formatDateTime(transaction.createdAt)} · {transaction.createdByName ?? '-'}</p></div>
-      <div className="text-right">{transaction.lines.map((line, index) => <p key={index} className={`mono text-sm font-bold ${line.quantity > 0 ? 'text-[#0b7f76]' : 'text-[#be3d49]'}`}>{lotNumbers.length > 1 ? `${line.lotNumber} · ` : ''}{line.quantity > 0 ? '+' : ''}{formatQuantity(line.quantity)} {line.unit} · {line.locationCode}</p>)}{actor.role === 'Admin' && transaction.canReverse ? <button type="button" onClick={onReverse} className="mt-1 inline-flex items-center gap-1 text-[10px] font-bold text-[#789097] hover:text-[#be3d49]"><RotateCcw className="size-3" /> Reverse</button> : null}</div>
-    </div>
-    {transaction.purpose || transaction.reference || transaction.note ? <p className="mt-2 text-[11px] leading-5 text-[#7f9398]">{transaction.purpose ? `Purpose: ${transaction.purpose}` : ''}{transaction.reference ? ` · Ref: ${transaction.reference}` : ''}{transaction.note ? ` · ${transaction.note}` : ''}</p> : null}
-  </div>
-}
-
 function ItemStatus({ item }: { item: StockItem }) {
   if (item.lots.some((lot) => lot.totalOnHand > 0 && lot.expiryState === 'expired')) return <span className="rounded bg-[#fff1f2] px-2 py-1 text-[10px] font-bold text-[#b33b46]">EXPIRED</span>
   if (item.isLowStock) return <span className="rounded bg-[#fff1f2] px-2 py-1 text-[10px] font-bold text-[#b33b46]">LOW</span>
@@ -384,11 +346,6 @@ function ItemStatus({ item }: { item: StockItem }) {
 function ExpiryBadge({ state }: { state: StockLot['expiryState'] }) {
   const text = state === 'expired' ? 'Expired' : state === 'expiring' ? 'Expiring' : state === 'none' ? 'No expiry' : 'OK'
   return <span className={`rounded px-1.5 py-0.5 text-[9px] font-bold ${state === 'expired' ? 'bg-[#fff1f2] text-[#b33b46]' : state === 'expiring' ? 'bg-[#fff8e8] text-[#a76511]' : 'bg-[#eef8f5] text-[#0b7f76]'}`}>{text}</span>
-}
-
-function MovementBadge({ type }: { type: StockTransaction['transactionType'] }) {
-  const styles = { receive: 'bg-[#eef8f5] text-[#0b7f76]', issue: 'bg-[#fff1f2] text-[#b33b46]', move: 'bg-[#eef3ff] text-[#4568a3]', adjustment: 'bg-[#fff8e8] text-[#a76511]', reversal: 'bg-[#f2f5f5] text-[#6d8085]' }
-  return <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${styles[type]}`}>{type}</span>
 }
 
 function MiniStat({ label, value, accent = false }: { label: string; value: string; accent?: boolean }) {

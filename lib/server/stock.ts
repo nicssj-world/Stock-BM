@@ -751,8 +751,13 @@ export async function adjustStock(input: { lotId: string; locationId: string; qu
   return getStockWorkspace(actor)
 }
 
-export async function reverseStockTransaction(transactionId: string, reason: string, actor: BmActor, itemId?: string) {
+export async function reverseStockTransaction(transactionId: string, reason: string, actor: BmActor, itemId?: string, locationId?: string) {
   const admin = getAdminClient()
+  if(locationId){
+    const {data:otherLocations,error:locationError}=await admin.from('bm_stock_movement_lines').select('id').eq('transaction_id',transactionId).neq('location_id',locationId).limit(1)
+    fail(locationError)
+    if(otherLocations?.length)throw new HttpError(409,'กรุณา Reverse ทั้ง Transaction จากหน้าประวัติที่ไม่กรอง Location')
+  }
   if (itemId) {
     // The item ledger cannot reverse other products in an immutable bundle.
     // Check the full stored transaction, not the client-side projected lines.
@@ -764,6 +769,12 @@ export async function reverseStockTransaction(transactionId: string, reason: str
     fail(othersError)
     if (!matching?.length || others?.length) throw new HttpError(409, 'ไม่สามารถ Reverse รายสินค้าใน Transaction ที่มีสินค้าอื่นร่วมด้วย กรุณาตรวจสอบที่หน้าประวัติ Transaction')
   }
+  const {data:linkedReceipt,error:receiptError}=await admin.from('bm_receipts').select('id').eq('stock_transaction_id',transactionId).eq('status','confirmed').limit(1)
+  fail(receiptError)
+  if(linkedReceipt?.length)throw new HttpError(409,'รายการนี้เชื่อมเอกสารตรวจรับที่ยืนยันแล้ว ต้องแก้ไขผ่านกระบวนการตรวจรับเพื่อรักษาเอกสารต้นทาง')
+  const {data:linkedDistribution,error:distributionError}=await admin.from('bm_hpv_kit_distributions').select('id').eq('stock_transaction_id',transactionId).limit(1)
+  fail(distributionError)
+  if(linkedDistribution?.length)throw new HttpError(409,'รายการจ่าย HPV ต้องยกเลิกผ่านหน้าจ่ายชุดตรวจ HPV')
   const { data, error } = await admin.rpc('reverse_bm_stock_transaction', {
     p_transaction: transactionId,
     p_reason: reason.trim(),

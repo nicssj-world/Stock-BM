@@ -9,5 +9,5 @@ export default async function InventoryPage({
 }) {
   const actor = await requireFullPageActor()
   const params = await searchParams
-  return <InventoryView actor={actor} initialData={await getStockWorkspace(actor)} defaultLocationId={params.locationId} />
+  return <InventoryView actor={actor} initialData={await getStockWorkspace(actor, { includeTransactions:false })} defaultLocationId={params.locationId} />
 }

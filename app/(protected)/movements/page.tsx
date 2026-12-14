@@ -13,13 +13,11 @@ export default async function MovementsPage({
   const actor = await requireFullPageActor()
   const params = await searchParams
   const initialMode: Mode = MODES.includes(params.mode as Mode) ? (params.mode as Mode) : 'receive'
-  const initialHistoryLoaded = initialMode === 'history'
   return (
     <TransactionView
       actor={actor}
       initialMode={initialMode}
-      initialData={await getStockWorkspace(actor, { includeTransactions: initialHistoryLoaded })}
-      initialHistoryLoaded={initialHistoryLoaded}
+      initialData={await getStockWorkspace(actor, { includeTransactions: false })}
       defaultItemId={params.itemId}
       defaultLotId={params.lotId}
       defaultLocationId={params.locationId}
