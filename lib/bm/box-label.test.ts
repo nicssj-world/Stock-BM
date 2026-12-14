@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 const calls=vi.hoisted(()=>({auth:vi.fn()}))
 vi.mock('@/lib/server/auth',()=>({requireStockOperator:calls.auth}))
@@ -69,5 +71,18 @@ describe('protected box label print document',()=>{
     }
     calls.auth.mockRejectedValue(new HttpError(401,'Unauthorized'))
     expect((await get('?total=2')).status).toBe(401)
+  })
+})
+
+
+describe('box label date field responsive layout',()=>{
+  it('keeps the date input flexible and the today button on one line',()=>{
+    const dialog=readFileSync(join(process.cwd(),'components/box-label-dialog.tsx'),'utf8')
+    expect(dialog).toContain('grid-cols-[minmax(0,1fr)_auto]')
+    expect(dialog).toContain('h-11 min-w-[76px] shrink-0 whitespace-nowrap')
+    expect(dialog).toContain('htmlFor="box-label-received-date"')
+    expect(dialog).toContain('aria-describedby="box-label-date-display"')
+    expect(dialog).toContain('วันที่บนฉลาก (พ.ศ.)')
+    expect(dialog).toContain('formatBoxLabelDate(receivedDate)')
   })
 })

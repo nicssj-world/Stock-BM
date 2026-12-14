@@ -51,13 +51,14 @@ export function BoxLabelDialog({ onClose }: { onClose: () => void }) {
         <Field label="จำนวนทั้งหมด (กล่อง)">
           <Input autoFocus type="number" inputMode="numeric" min={1} max={BOX_LABEL_MAX} step={1} value={input} onChange={e=>{setInput(e.target.value);setLoaded(null);setError('')}}/>
         </Field>
-        <Field label="วันที่รับ">
-          <div className="flex items-center gap-2">
-            <Input type="date" min="1000-01-01" max={today} required value={receivedDate} onChange={e=>{setReceivedDate(e.target.value);setLoaded(null);setError('')}}/>
-            <Button type="button" variant="secondary" onClick={()=>{const next=todayBangkok();if(next!==receivedDate){setReceivedDate(next);setLoaded(null);setError('')}}}>วันนี้</Button>
+        <div className="min-w-0">
+          <label htmlFor="box-label-received-date" className="mb-1 block text-xs font-semibold text-[#58747d]">วันที่รับ</label>
+          <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-stretch gap-2">
+            <Input id="box-label-received-date" type="date" lang="th-TH" className="h-11 min-w-0 max-w-full" min="1000-01-01" max={today} required aria-describedby="box-label-date-display" value={receivedDate} onChange={e=>{setReceivedDate(e.target.value);setLoaded(null);setError('')}}/>
+            <Button type="button" variant="secondary" className="h-11 min-w-[76px] shrink-0 whitespace-nowrap px-3" onClick={()=>{const next=todayBangkok();if(next!==receivedDate){setReceivedDate(next);setLoaded(null);setError('')}}}>วันนี้</Button>
           </div>
-          <p className="mt-1 text-xs text-[#55727c]">{validDate?'วันที่บนฉลาก: '+formatBoxLabelDate(receivedDate):'เลือกวันที่รับที่ถูกต้องและไม่เกินวันนี้'}</p>
-        </Field>
+          <p id="box-label-date-display" className="mt-1.5 text-xs text-[#55727c]" aria-live="polite">{validDate?<>วันที่บนฉลาก (พ.ศ.): <strong className="whitespace-nowrap text-[#173d50]">{formatBoxLabelDate(receivedDate)}</strong></>:'เลือกวันที่รับที่ถูกต้องและไม่เกินวันนี้'}</p>
+        </div>
         {valid ? <iframe key={previewKey+':'+retry} ref={frame} title="ตัวอย่างฉลากกล่อง" src={'/api/stock/box-labels?'+new URLSearchParams({total:String(total),receivedDate})} onLoad={previewLoaded} className="h-64 w-full rounded border border-[#d6e2e3] bg-white"/> : !validTotal ? <p className="text-xs text-[#789097]" role={input?'alert':undefined}>กรอกจำนวนทั้งหมด 1–{BOX_LABEL_MAX} กล่อง</p> : null}
         {valid && !error && loaded!==previewKey ? <p role="status" className="text-xs text-[#789097]">กำลังโหลดตัวอย่าง…</p>:null}
         {error?<><Notice tone="danger">{error}</Notice><Button type="button" variant="secondary" onClick={()=>{setError('');setLoaded(null);setRetry(v=>v+1)}}>ลองใหม่</Button></>:null}
