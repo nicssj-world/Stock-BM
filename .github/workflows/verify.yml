@@ -20,6 +20,7 @@ jobs:
       - run: npx eslint components/receiving/receive-wizard.tsx components/receiving/package-scan.tsx components/receiving/scan-text-field.tsx components/receiving/item-picker.tsx components/camera-scanner.ts app/api/receiving/scan/parse/route.ts lib/receiving/package-scan.ts
       - run: npx vitest run components/vendors/vendor-evaluation-completion.test.ts supabase/migrations/vendor-evaluation-completion.test.ts
       - run: npx vitest run lib/bm/item-ledger.test.ts lib/bm/stock-integrity.test.ts lib/bm/csv.test.ts lib/bm/stock-equipment-filter.test.ts
+      - run: npx vitest run lib/bm/box-label.test.ts
       - run: npx tsc --noEmit
       - run: npm run build
         env:

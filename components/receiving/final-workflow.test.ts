@@ -169,3 +169,21 @@ describe('expired stock operational safeguards', () => {
     expect(read('lib/server/lotverif.ts')).toContain('await assertUnexpiredVerificationLots(input)')
   })
 })
+
+
+describe('desktop inventory independent scrolling', () => {
+  it('bounds the desktop workspace and keeps the navigator header and pagination outside its scroll region', () => {
+    const inventory = read('components/inventory-view.tsx')
+    const desktop = inventory.slice(inventory.indexOf('data-testid="inventory-desktop-workspace"'), inventory.indexOf('{mobileDetailOpen && selectedItem'))
+    expect(desktop).toContain('xl:h-[clamp(320px,68dvh,800px)]')
+    expect(desktop).toContain('xl:grid-rows-[minmax(0,1fr)]')
+    expect(desktop).toContain('data-testid="inventory-item-scroll"')
+    expect(desktop).toContain('min-h-0 flex-1 overflow-y-auto overscroll-contain')
+    expect(desktop).toContain('sticky top-0 z-10')
+    expect(desktop.indexOf('<StockPanelTitle')).toBeLessThan(desktop.indexOf('data-testid="inventory-item-scroll"'))
+    expect(desktop).toContain('<div className="shrink-0"><Pagination')
+    expect(desktop).toContain('key={selectedItem?.id ?? "empty"} data-testid="inventory-detail-scroll"')
+    expect(desktop).toContain('min-h-0 min-w-0 overflow-y-auto overscroll-contain')
+    expect(desktop).not.toContain('xl:sticky')
+  })
+})
