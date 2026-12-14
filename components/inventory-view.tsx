@@ -11,6 +11,7 @@ import { api, Button, Card, Field, Input, Notice, PageHeader, Select } from '@/c
 import { Pagination, usePagination } from '@/components/pagination'
 import { StockMetric, StockMetricStrip, StockModuleShell, StockPanelTitle } from '@/components/stock-module-shell'
 import { DiscardExpiredDialog } from '@/components/discard-expired-dialog'
+import { BoxLabelDialog } from '@/components/box-label-dialog'
 
 const INVENTORY_PREFS_KEY = 'bm-stock:inventory-preferences:v1'
 const SORT_OPTIONS: {value:InventorySort;label:string}[] = [{value:'code',label:'รหัสสินค้า'},{value:'name',label:'ชื่อสินค้า'},{value:'usable-asc',label:'จำนวนพร้อมใช้ น้อย→มาก'},{value:'usable-desc',label:'จำนวนพร้อมใช้ มาก→น้อย'},{value:'expiry',label:'วันหมดอายุใกล้สุด'},{value:'status',label:'สถานะเร่งด่วน'}]
@@ -54,6 +55,7 @@ export function InventoryView({ actor, initialData, defaultLocationId }: { actor
   const [editLot, setEditLot] = useState<{ item: StockItem; lot: StockLot } | null>(null)
   const [discardLot, setDiscardLot] = useState<{ item: StockItem; lot: StockLot } | null>(null)
   const [mobileDetailOpen, setMobileDetailOpen] = useState(false)
+  const [boxLabelOpen,setBoxLabelOpen]=useState(false)
 
   const visibleItems = useMemo(() => sortInventoryItems(filterInventoryItems(data.items, { q, status, locationId:locationFilter, vendorId:vendorFilter,equipmentId:equipmentFilter }),sort), [data.items, locationFilter, q, status, vendorFilter,equipmentFilter,sort])
   const itemPagination = usePagination(visibleItems.length, pageSize)
@@ -89,7 +91,7 @@ export function InventoryView({ actor, initialData, defaultLocationId }: { actor
         eyebrow="Stock control / live balance"
         title="คลังน้ำยา / Inventory"
         description="ยอด On hand / Usable ตาม Location ที่เลือก · Minimum และ LOW เป็นเกณฑ์ทั้งคลัง"
-        actions={<div className="flex flex-wrap gap-2"><Button onClick={() => { window.location.href = '/receiving' }}><ArrowDownToLine className="size-4" /> ตรวจรับเอกสาร</Button><Button variant="secondary" onClick={() => { window.location.href = '/movements?mode=receive' }}><ArrowDownToLine className="size-4" /> รับเข้าตรง</Button><Button variant="secondary" onClick={() => { window.location.href = '/movements?mode=issue' }}><ArrowUpFromLine className="size-4" /> ตัด stock</Button>{actor.role === 'Admin' ? <Button variant="ghost" onClick={() => { window.location.href = '/inventory/qr' }}><Printer className="size-4" /> QR</Button> : null}</div>}
+        actions={<div className="flex flex-wrap gap-2"><Button onClick={() => { window.location.href = '/receiving' }}><ArrowDownToLine className="size-4" /> ตรวจรับเอกสาร</Button><Button variant="secondary" onClick={() => { window.location.href = '/movements?mode=receive' }}><ArrowDownToLine className="size-4" /> รับเข้าตรง</Button><Button variant="secondary" onClick={() => { window.location.href = '/movements?mode=issue' }}><ArrowUpFromLine className="size-4" /> ตัด stock</Button>{actor.role==='Admin'||actor.role==='Staff'?<Button variant="secondary" onClick={()=>setBoxLabelOpen(true)}><Printer className="size-4"/> พิมพ์ฉลากกล่อง</Button>:null}{actor.role === 'Admin' ? <Button variant="ghost" onClick={() => { window.location.href = '/inventory/qr' }}><Printer className="size-4" /> QR</Button> : null}</div>}
       />
       <p className="text-xs font-semibold text-[#55727c]">ภาพรวมทั้งคลัง · Low stock รวม Out of stock · คลิกการ์ดเพื่อล้างตัวกรองและดูสถานะ</p>
       <StockMetricStrip five>
@@ -160,6 +162,7 @@ export function InventoryView({ actor, initialData, defaultLocationId }: { actor
           <div key={selectedItem?.id ?? "empty"} data-testid="inventory-detail-scroll" role="region" aria-label="รายละเอียดสินค้าและ Lot" tabIndex={0} className="min-h-0 min-w-0 overflow-y-auto overscroll-contain focus-visible:outline-2 focus-visible:outline-[#0b7f76]"><StockDetail lotStatus={status} showEmpty={showEmpty} onShowEmpty={setShowEmpty} actor={actor} item={selectedItem} locationFilter={locationFilter} refreshKey={data} locations={data.locations} onHistorySaved={onHistorySaved} onHistoryError={onHistoryError} onLotAction={setActionLot} onEditLot={setEditLot} /></div>
         </div>
       </Card>
+      {boxLabelOpen?<BoxLabelDialog onClose={()=>setBoxLabelOpen(false)}/>:null}
       {mobileDetailOpen && selectedItem ? <MobileItemDetailDrawer lotStatus={status} showEmpty={showEmpty} onShowEmpty={setShowEmpty} actor={actor} item={selectedItem} locationFilter={locationFilter} refreshKey={data} locations={data.locations} onHistorySaved={onHistorySaved} onHistoryError={onHistoryError} onLotAction={setActionLot} onEditLot={setEditLot} onClose={() => setMobileDetailOpen(false)} /> : null}
       {actionLot ? <LotActionSheet key={actionLot.lot.id} actor={actor} item={actionLot.item} lot={actionLot.lot} locations={data.locations} onEdit={() => { setEditLot(actionLot); setActionLot(null) }} onDiscard={() => { const fullItem=data.items.find(i=>i.id===actionLot.item.id);const fullLot=fullItem?.lots.find(l=>l.id===actionLot.lot.id);if(fullItem && fullLot)setDiscardLot({item:fullItem,lot:fullLot});setActionLot(null) }} onClose={() => setActionLot(null)} /> : null}
       {discardLot ? <DiscardExpiredDialog item={discardLot.item} lot={discardLot.lot} onClose={() => setDiscardLot(null)} onDone={(stock, text) => { setData(stock); setDiscardLot(null); setNotice({ tone: 'success', text }) }} /> : null}
