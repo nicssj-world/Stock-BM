@@ -86,3 +86,14 @@ describe('box label date field responsive layout',()=>{
     expect(dialog).toContain('formatBoxLabelDate(receivedDate)')
   })
 })
+
+
+describe('box label popup appearance',()=>{
+  it('uses a light backdrop and subtle shadow without dimming the dialog itself',()=>{
+    const dialog=readFileSync(join(process.cwd(),'components/box-label-dialog.tsx'),'utf8')
+    expect(dialog).toContain('bg-[#08242b]/15')
+    expect(dialog).toContain('bg-white shadow-[0_8px_24px_rgba(20,64,72,0.12)]')
+    expect(dialog).not.toContain('bg-[#08242b]/45')
+    expect(dialog).not.toContain('shadow-2xl')
+  })
+})

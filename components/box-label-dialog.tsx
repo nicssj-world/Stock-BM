@@ -41,8 +41,8 @@ export function BoxLabelDialog({ onClose }: { onClose: () => void }) {
     if (!target) return
     try { target.focus(); target.print() } catch { setError('ไม่สามารถเปิดหน้าต่างพิมพ์ได้ กรุณาลองใหม่') }
   }
-  return <div className="fixed inset-0 z-[70] flex items-center justify-center bg-[#08242b]/45 p-3" onClick={onClose}>
-    <div role="dialog" aria-modal="true" aria-labelledby="box-label-title" className="flex max-h-[90dvh] w-full max-w-md flex-col overflow-y-auto rounded-xl border border-[#cadcda] bg-white shadow-2xl" onClick={e=>e.stopPropagation()}>
+  return <div className="fixed inset-0 z-[70] flex items-center justify-center bg-[#08242b]/15 p-3" onClick={onClose}>
+    <div role="dialog" aria-modal="true" aria-labelledby="box-label-title" className="flex max-h-[90dvh] w-full max-w-md flex-col overflow-y-auto rounded-xl border border-[#cadcda] bg-white shadow-[0_8px_24px_rgba(20,64,72,0.12)]" onClick={e=>e.stopPropagation()}>
       <header className="flex items-center justify-between gap-2 border-b border-[#e0e9ea] px-4 py-3">
         <h2 id="box-label-title" className="flex items-center gap-2 font-bold text-[#173d50]"><Printer className="size-5 text-[#0b7f76]"/> พิมพ์ฉลากกล่อง</h2>
         <button type="button" aria-label="ปิด" onClick={onClose} className="flex size-9 items-center justify-center rounded-md text-[#789097] hover:bg-[#eef5f4]"><X className="size-5"/></button>
