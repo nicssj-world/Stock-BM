@@ -126,6 +126,8 @@ export interface StockTransaction {
   createdByName: string | null
   createdAt: string
   canReverse: boolean
+  totalLineCount?: number
+  balanceAfter?: number | null
   lines: StockTransactionLine[]
 }
 

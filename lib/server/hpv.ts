@@ -291,7 +291,7 @@ export async function getHpvWorkspace(actor: BmActor): Promise<HpvWorkspace> {
   const sampleRows = sampleData
   const boxRows = (boxData ?? []) as RecordRow[]
   const deliveryRows = deliveryError ? [] : (deliveryData ?? []) as RecordRow[]
-  const distributionTransactionIds = [...new Set(distributionRows.map((row) => asString(row.stock_transaction_id)).filter(Boolean))]
+  const distributionTransactionIds = [...new Set([...distributionRows,...kitReturnRows].map((row) => asString(row.stock_transaction_id)).filter(Boolean))]
   const { data: reversalData, error: reversalError } = distributionTransactionIds.length
     ? await admin
       .from('bm_stock_transactions')
@@ -377,7 +377,7 @@ export async function getHpvWorkspace(actor: BmActor): Promise<HpvWorkspace> {
       reversedAt: reversal ? asString(reversal.created_at) : null,
     }
   })
-  const kitReturns = kitReturnRows.map((row) => kitReturnFromRow(row, names, linesByReturn))
+  const kitReturns = kitReturnRows.map((row) => { const ret=kitReturnFromRow(row,names,linesByReturn);const reversal=reversalBySource.get(ret.stockTransactionId);return {...ret,isReversed:Boolean(reversal),reversedAt:reversal?asString(reversal.created_at):null,reversalNote:reversal?nullableString(reversal.note):null} })
   const receipts = receiptRows.map((row) => receiptFromRow(row, names))
   const summaryMap = summarizeHpvSites(distributions, receipts, kitReturns)
   const sites = siteRows.map(siteFromRow)
@@ -670,7 +670,7 @@ export async function createHpvKitReturn(input: {
 
   const { data: distributionData, error: distributionError } = await admin
     .from('bm_hpv_kit_distributions')
-    .select('id,site_id')
+    .select('id,site_id,stock_transaction_id')
     .in('id', distributionIds)
   fail(distributionError)
   const distributions = (distributionData ?? []) as RecordRow[]
@@ -679,6 +679,9 @@ export async function createHpvKitReturn(input: {
     if (asString(distribution.site_id) !== input.siteId) throw new HttpError(400, 'Return lines must belong to the selected site')
   }
 
+  const {data:reversedDistributions,error:reversedDistributionError}=await admin.from('bm_stock_transactions').select('id').in('source_transaction_id',distributions.map(row=>asString(row.stock_transaction_id))).limit(1)
+  fail(reversedDistributionError)
+  if(reversedDistributions?.length)throw new HttpError(409,'ไม่สามารถคืนชุดตรวจจากรายการจ่ายที่ Reverse แล้ว')
   const { data: issuedLineData, error: issuedLineError } = await admin
     .from('bm_hpv_kit_distribution_lines')
     .select('id,distribution_id,stock_lot_id,stock_location_id,quantity')
@@ -691,11 +694,18 @@ export async function createHpvKitReturn(input: {
 
   const { data: returnedLineData, error: returnedLineError } = await admin
     .from('bm_hpv_kit_return_lines')
-    .select('distribution_line_id,quantity')
+    .select('distribution_line_id,quantity,bm_hpv_kit_returns!inner(stock_transaction_id)')
     .in('distribution_line_id', allIssuedLineIds)
   fail(returnedLineError)
+  const returnedRows=(returnedLineData ?? []) as RecordRow[]
+  const returnTxId=(row:RecordRow)=>asString((row.bm_hpv_kit_returns as RecordRow | null)?.stock_transaction_id)
+  const returnTxIds=[...new Set(returnedRows.map(returnTxId).filter(Boolean))]
+  const {data:reversedReturns,error:reversedReturnError}=returnTxIds.length?await admin.from('bm_stock_transactions').select('source_transaction_id').in('source_transaction_id',returnTxIds):{data:[],error:null}
+  fail(reversedReturnError)
+  const reversedReturnIds=new Set(((reversedReturns??[]) as RecordRow[]).map(row=>asString(row.source_transaction_id)))
   const returnedByLine = new Map<string, number>()
-  for (const row of (returnedLineData ?? []) as RecordRow[]) {
+  for (const row of returnedRows) {
+    if(reversedReturnIds.has(returnTxId(row)))continue
     const key = asString(row.distribution_line_id)
     returnedByLine.set(key, (returnedByLine.get(key) ?? 0) + asNumber(row.quantity))
   }

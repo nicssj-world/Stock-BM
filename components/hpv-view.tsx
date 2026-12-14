@@ -761,6 +761,7 @@ function ReturnsTab({ data, onWorkspace, onNotice }: {
   const returnedByDistributionLine = useMemo(() => {
     const map = new Map<string, number>()
     for (const kitReturn of data.kitReturns) {
+      if(kitReturn.isReversed)continue
       for (const line of kitReturn.lines) {
         if (!line.distributionLineId) continue
         map.set(line.distributionLineId, (map.get(line.distributionLineId) ?? 0) + line.quantity)
@@ -898,7 +899,7 @@ function ReturnsTab({ data, onWorkspace, onNotice }: {
                   <p className="font-bold text-[#315763]">{kitReturn.siteName}</p>
                   <p className="text-xs text-[#8ba0a5]">{formatDate(kitReturn.returnedOn)} · {kitReturn.createdByName ?? '-'}</p>
                 </div>
-                <StatusBadge tone="accepted" label={`${kitReturn.quantity} ชุด`} />
+                <StatusBadge tone={kitReturn.isReversed?'neutral':'accepted'} label={kitReturn.isReversed?`REVERSED · ${kitReturn.quantity} ชุด`:`${kitReturn.quantity} ชุด`} />
               </div>
               <div className="space-y-1">
                 {kitReturn.lines.map((line) => (

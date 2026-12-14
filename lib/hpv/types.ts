@@ -57,6 +57,9 @@ export interface HpvKitDistributionLine {
 }
 
 export interface HpvKitReturn {
+  isReversed?: boolean
+  reversedAt?: string | null
+  reversalNote?: string | null
   id: string
   siteId: string
   siteName: string
