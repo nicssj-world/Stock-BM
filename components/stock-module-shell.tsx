@@ -7,7 +7,8 @@ import type { ReactNode } from 'react'
 
 const STOCK_NAV = [
   { href: '/inventory', label: 'คลัง', detail: 'Inventory', icon: Boxes },
-  { href: '/movements', label: 'รับ-จ่าย', detail: 'Movements', icon: ClipboardList },
+  { href: '/receiving', label: 'ตรวจรับเอกสาร', detail: 'Receiving', icon: ClipboardList },
+  { href: '/movements', label: 'รับตรง / จ่าย', detail: 'Movements', icon: ClipboardList },
   { href: '/scan', label: 'สแกน', detail: 'Scan', icon: QrCode },
   { href: '/reports', label: 'รายงาน', detail: 'Reports', icon: BarChart3 },
   { href: '/item-import', label: 'นำเข้าทะเบียน', detail: 'Item import', icon: FileSpreadsheet },
@@ -38,8 +39,8 @@ export function StockModuleShell({ children, className = '' }: { children: React
   )
 }
 
-export function StockMetricStrip({ children }: { children: ReactNode }) {
-  return <section className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:gap-3">{children}</section>
+export function StockMetricStrip({ children, five = false }: { children: ReactNode; five?: boolean }) {
+  return <section className={`grid grid-cols-2 gap-2 ${five ? "sm:grid-cols-3 xl:grid-cols-5" : "sm:grid-cols-4"} lg:gap-3`}>{children}</section>
 }
 
 export function StockMetric({ label, value, detail, tone = 'neutral', onClick, active = false }: { label: string; value: ReactNode; detail: string; tone?: 'neutral' | 'ok' | 'warning' | 'danger'; onClick?: () => void; active?: boolean }) {
