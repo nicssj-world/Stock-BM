@@ -136,12 +136,13 @@ export function InventoryView({ actor, initialData, defaultLocationId }: { actor
           onOpenDetail={() => setMobileDetailOpen(true)}
         />
         {visibleItems.length > pageSize ? <div className="border-t border-[#e0e9ea] xl:hidden"><Pagination {...itemPagination} total={visibleItems.length} onChange={itemPagination.setPage} /></div> : null}
-        <div className="hidden min-h-[680px] xl:grid xl:grid-cols-[minmax(380px,0.78fr)_minmax(0,1.22fr)]">
-          <div className="overflow-hidden border-b border-[#e0e9ea] xl:border-r xl:border-b-0">
-            <StockPanelTitle eyebrow="Inventory navigator" title={`${visibleItems.length} items`} action={<span className="text-xs text-[#789097]">หน้า {itemPagination.page}/{itemPagination.pageCount}</span>} />
+        <div data-testid="inventory-desktop-workspace" className="hidden xl:grid xl:h-[clamp(320px,68dvh,800px)] xl:grid-cols-[minmax(380px,0.78fr)_minmax(0,1.22fr)] xl:grid-rows-[minmax(0,1fr)]">
+          <div className="flex min-h-0 min-w-0 flex-col border-r border-[#e0e9ea]">
+            <div className="shrink-0"><StockPanelTitle eyebrow="Inventory navigator" title={`${visibleItems.length} items`} action={<span className="text-xs text-[#789097]">หน้า {itemPagination.page}/{itemPagination.pageCount}</span>} /></div>
+            <div key={JSON.stringify([itemPagination.page,pageSize,q,status,locationFilter,vendorFilter,equipmentFilter,sort])} data-testid="inventory-item-scroll" role="region" aria-label="รายการสินค้า" tabIndex={0} className="min-h-0 flex-1 overflow-y-auto overscroll-contain focus-visible:outline-2 focus-visible:outline-[#0b7f76]">
             <table className="w-full table-fixed text-left text-sm">
               <colgroup><col className="w-[46%]" /><col className="w-[12%]" /><col className="w-[12%]" /><col className="w-[17%]" /><col className="w-[13%]" /></colgroup>
-              <thead className="bg-[#f7fafa] text-[10px] tracking-[0.08em] text-[#779097] uppercase"><tr><th className="px-3 py-2.5">Item</th><th className="px-1.5 py-2.5 text-right">On hand</th><th className="px-1.5 py-2.5 text-right">Usable</th><th className="px-2 py-2.5">Minimum</th><th className="px-2 py-2.5 text-center">Status</th></tr></thead>
+              <thead className="sticky top-0 z-10 bg-[#f7fafa] text-[10px] tracking-[0.08em] text-[#779097] uppercase"><tr><th className="px-3 py-2.5">Item</th><th className="px-1.5 py-2.5 text-right">On hand</th><th className="px-1.5 py-2.5 text-right">Usable</th><th className="px-2 py-2.5">Minimum</th><th className="px-2 py-2.5 text-center">Status</th></tr></thead>
               <tbody className="divide-y divide-[#edf2f2]">
                 {pagedItems.map((item) => <tr key={item.id} onClick={() => selectItem(item)} className={`cursor-pointer transition hover:bg-[#f6fbfa] ${selectedItem?.id === item.id ? 'bg-[#eef9f7]' : ''}`}>
                   <td className="px-3 py-3"><p className="mono text-xs font-bold text-[#173d50]">{item.itemCode}</p><p className="mt-1 truncate font-semibold text-[#55727c]" title={item.name}>{item.name}</p><p className="mt-0.5 truncate text-[10px] text-[#91a3a7]">{item.categoryName}{item.isActive ? '' : ' · INACTIVE'}</p></td>
@@ -153,9 +154,10 @@ export function InventoryView({ actor, initialData, defaultLocationId }: { actor
               </tbody>
             </table>
             {!visibleItems.length ? <p className="px-4 py-14 text-center text-sm text-[#91a4a9]">ไม่พบรายการ</p> : null}
-            {visibleItems.length > pageSize ? <Pagination {...itemPagination} total={visibleItems.length} onChange={itemPagination.setPage} /> : null}
+            </div>
+            {visibleItems.length > pageSize ? <div className="shrink-0"><Pagination {...itemPagination} total={visibleItems.length} onChange={itemPagination.setPage} /></div> : null}
           </div>
-          <div className="xl:sticky xl:top-5 xl:max-h-[calc(100vh-2.5rem)] xl:self-start xl:overflow-y-auto"><StockDetail lotStatus={status} showEmpty={showEmpty} onShowEmpty={setShowEmpty} actor={actor} item={selectedItem} locationFilter={locationFilter} refreshKey={data} locations={data.locations} onHistorySaved={onHistorySaved} onHistoryError={onHistoryError} onLotAction={setActionLot} onEditLot={setEditLot} /></div>
+          <div key={selectedItem?.id ?? "empty"} data-testid="inventory-detail-scroll" role="region" aria-label="รายละเอียดสินค้าและ Lot" tabIndex={0} className="min-h-0 min-w-0 overflow-y-auto overscroll-contain focus-visible:outline-2 focus-visible:outline-[#0b7f76]"><StockDetail lotStatus={status} showEmpty={showEmpty} onShowEmpty={setShowEmpty} actor={actor} item={selectedItem} locationFilter={locationFilter} refreshKey={data} locations={data.locations} onHistorySaved={onHistorySaved} onHistoryError={onHistoryError} onLotAction={setActionLot} onEditLot={setEditLot} /></div>
         </div>
       </Card>
       {mobileDetailOpen && selectedItem ? <MobileItemDetailDrawer lotStatus={status} showEmpty={showEmpty} onShowEmpty={setShowEmpty} actor={actor} item={selectedItem} locationFilter={locationFilter} refreshKey={data} locations={data.locations} onHistorySaved={onHistorySaved} onHistoryError={onHistoryError} onLotAction={setActionLot} onEditLot={setEditLot} onClose={() => setMobileDetailOpen(false)} /> : null}
