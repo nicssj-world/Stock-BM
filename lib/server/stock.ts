@@ -145,11 +145,21 @@ export async function getStockWorkspace(actor: BmActor, options: { includeTransa
     vendorIdsByItem.set(itemId, [...(vendorIdsByItem.get(itemId) ?? []), vendorId])
   }
   const transactionIds = ids(transactionRows, 'id')
-  const { data: transactionLineData, error: transactionLineError } = transactionIds.length
-    ? await admin.from('bm_stock_movement_lines').select('*').in('transaction_id', transactionIds).order('created_at', { ascending: false })
-    : { data: [], error: null }
-  fail(transactionLineError)
-  const transactionLineRows = (transactionLineData ?? []) as RecordRow[]
+  // A bundle may contain many lines. Fetch all lines for the bounded set of
+  // recent transactions instead of silently truncating at the API row limit.
+  const transactionLineRows: RecordRow[] = []
+  const linePageSize = 500
+  if (transactionIds.length) {
+    for (let offset = 0; ; offset += linePageSize) {
+      const { data, error } = await admin.from('bm_stock_movement_lines').select('*')
+        .in('transaction_id', transactionIds).order('created_at', { ascending: false })
+        .order('id', { ascending: false }).range(offset, offset + linePageSize - 1)
+      fail(error)
+      const page = (data ?? []) as RecordRow[]
+      transactionLineRows.push(...page)
+      if (page.length < linePageSize) break
+    }
+  }
   const nameMap = await getNameMap(ids(transactionRows, 'created_by'))
 
   const categories: StockCategory[] = categoryRows.map((row) => ({
@@ -741,8 +751,20 @@ export async function adjustStock(input: { lotId: string; locationId: string; qu
   return getStockWorkspace(actor)
 }
 
-export async function reverseStockTransaction(transactionId: string, reason: string, actor: BmActor) {
-  const { data, error } = await getAdminClient().rpc('reverse_bm_stock_transaction', {
+export async function reverseStockTransaction(transactionId: string, reason: string, actor: BmActor, itemId?: string) {
+  const admin = getAdminClient()
+  if (itemId) {
+    // The item ledger cannot reverse other products in an immutable bundle.
+    // Check the full stored transaction, not the client-side projected lines.
+    const { data: matching, error: matchingError } = await admin.from('bm_stock_movement_lines')
+      .select('id,bm_stock_lots!inner(item_id)').eq('transaction_id', transactionId).eq('bm_stock_lots.item_id', itemId).limit(1)
+    fail(matchingError)
+    const { data: others, error: othersError } = await admin.from('bm_stock_movement_lines')
+      .select('id,bm_stock_lots!inner(item_id)').eq('transaction_id', transactionId).neq('bm_stock_lots.item_id', itemId).limit(1)
+    fail(othersError)
+    if (!matching?.length || others?.length) throw new HttpError(409, 'ไม่สามารถ Reverse รายสินค้าใน Transaction ที่มีสินค้าอื่นร่วมด้วย กรุณาตรวจสอบที่หน้าประวัติ Transaction')
+  }
+  const { data, error } = await admin.rpc('reverse_bm_stock_transaction', {
     p_transaction: transactionId,
     p_reason: reason.trim(),
     p_actor: actor.id,
