@@ -6,7 +6,6 @@ import type { BmActor, BmRole } from '@/lib/bm/types'
 import { todayBangkok } from '@/lib/bm/rules'
 import {
   addDays,
-  buildDigestFlex,
   buildDigestMessage,
   buildIcsFeed,
   covers,
@@ -22,6 +21,9 @@ import {
   type DigestDay,
   type FeedEvent,
 } from '@/lib/calendar/rules'
+import { buildGroupDigest, groupDigestCalendars, type DigestCalendar } from '@/lib/calendar/group-digest'
+import { deliverDigest, LineDigestRejected, type DigestPayload } from '@/lib/calendar/digest-delivery'
+import { calendarDigestOutbox } from '@/lib/server/calendar-digest-outbox'
 import {
   CALENDAR_COLORS,
   CALENDAR_KINDS,
@@ -905,68 +907,110 @@ function productionOrigin() {
   return host ? `https://${host}` : undefined
 }
 
-class LineRejected extends Error {}
-
-async function pushLine(message: Record<string, unknown>, retryKey: string, calendarGroupId: string | null) {
+/** Payload (including sender) is frozen in the outbox before this request. */
+async function pushLine(messages: Record<string, unknown>[], retryKey: string, groupId: string) {
   const token = process.env.LINE_CHANNEL_ACCESS_TOKEN?.trim()
-  // A calendar may name its own group; otherwise the calendar group, falling back to the HIV LAB Alert group.
-  const groupId = calendarGroupId || process.env.CALENDAR_LINE_GROUP_ID?.trim() || process.env.LINE_GROUP_ID?.trim()
-  if (!token || !groupId) throw new Error('ยังไม่ได้ตั้งค่า LINE_CHANNEL_ACCESS_TOKEN หรือ LINE_GROUP_ID')
+  if (!token) throw new Error('ยังไม่ได้ตั้งค่า LINE_CHANNEL_ACCESS_TOKEN')
   const response = await fetch('https://api.line.me/v2/bot/message/push', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, 'X-Line-Retry-Key': retryKey },
-    body: JSON.stringify({ to: groupId, messages: [{ ...message, sender: { name: DIGEST_SENDER_NAME, iconUrl: digestSenderIconUrl() } }] }),
+    body: JSON.stringify({ to: groupId, messages }),
     cache: 'no-store',
+    signal: AbortSignal.timeout(20_000),
   })
-  // 409 = LINE already accepted this retry key, i.e. the earlier attempt went through.
-  if (response.ok || response.status === 409) return
+  if (response.ok || (response.status === 409 && response.headers.get('x-line-accepted-request-id'))) return
   const detail = await response.text().catch(() => '')
-  if (response.status === 400) throw new LineRejected(`LINE ไม่รับข้อความ (400) ${detail.slice(0, 200)}`)
+  if (response.status === 400) throw new LineDigestRejected(`LINE ไม่รับข้อความ (400) ${detail.slice(0, 200)}`)
   throw new Error(`LINE ตอบกลับ ${response.status}`)
-}
-
-/** Sends the Flex card; if LINE rejects its structure, falls back to the plain-text version so the heads-up still goes out. */
-async function pushDigest(calendar: CalendarBook, date: string, days: DigestDay[], text: string) {
-  const origin = productionOrigin()
-  const calendarParam = calendar.isDefault ? '' : `cal=${calendar.id}&`
-  const calendarUrl = origin ? `${origin}/calendar?${calendarParam}view=week&date=${addDays(date, 1)}` : undefined
-  const label = calendar.isDefault ? undefined : calendar.name
-  try {
-    await pushLine(buildDigestFlex(date, days, calendarUrl, label), crypto.randomUUID(), calendar.lineGroupId)
-  } catch (error) {
-    if (!(error instanceof LineRejected)) throw error
-    await writeSystemAudit('calendar.digest_flex_rejected', 'calendar-digest', undefined, { date, calendarId: calendar.id, reason: error.message })
-    await pushLine({ type: 'text', text }, crypto.randomUUID(), calendar.lineGroupId)
-  }
 }
 
 type DigestResult = { calendarId: string; calendarName: string; date: string; status: string; duplicate: boolean; error?: string }
 
-/**
- * Afternoon heads-up for tomorrow (weekends and holidays included), one message per open calendar.
- * `date` is the send day. One calendar failing does not stop the others; the run then reports 502.
- */
+/** One immutable request per resolved LINE destination/day. A failed group does not stop others. */
 export async function runDigest(date = todayBangkok()) {
-  const [users, calendars, holidays] = await Promise.all([loadUsers(), loadCalendars(true), loadHolidays(date, addDays(date, 21))])
+  const admin = getAdminClient()
+  const [users, calendars, holidays, legacy, batches] = await Promise.all([
+    loadUsers(), loadCalendars(true), loadHolidays(date, addDays(date, 21)),
+    admin.from('bm_calendar_digest_runs').select('*').eq('digest_date', date),
+    admin.from('bm_calendar_digest_batches').select('destination,payload').eq('digest_date', date),
+  ])
+  fail(legacy.error)
+  fail(batches.error)
   const holidayByDate = new Map<string, string>()
   for (const holiday of holidays) if (holiday.isDayOff && !holidayByDate.has(holiday.date)) holidayByDate.set(holiday.date, holiday.name)
   const isOffDay = (day: string) => isWeekend(day) || holidayByDate.has(day)
-
+  const previous = new Map(((legacy.data ?? []) as RecordRow[]).map((r) => [asString(r.calendar_id), r]))
+  const frozen = new Map(((batches.data ?? []) as RecordRow[]).map((r) => [asString(r.destination), r.payload as unknown as DigestPayload]))
   const results: DigestResult[] = []
-  for (const calendar of calendars.filter((item) => item.isActive)) {
+  const defaultGroup = process.env.CALENDAR_LINE_GROUP_ID?.trim() || process.env.LINE_GROUP_ID?.trim()
+  const routable = calendars.filter((calendar) => {
+    if (!calendar.isActive) return false
+    if (calendar.lineGroupId?.trim() || defaultGroup) return true
+    results.push({ calendarId: calendar.id, calendarName: calendar.name, date, status: 'failed', duplicate: false, error: 'ยังไม่ได้ตั้งค่ากลุ่ม LINE สำหรับปฏิทิน' })
+    return false
+  })
+  const groups = groupDigestCalendars(routable, defaultGroup)
+  const outbox = calendarDigestOutbox()
+  const origin = productionOrigin()
+  const sender = { name: DIGEST_SENDER_NAME, iconUrl: digestSenderIconUrl() }
+  for (const [destination, members] of groups) {
+    const groupResults = new Map<string, DigestResult>()
+    const result = (calendar: CalendarBook, status: string, duplicate: boolean): DigestResult => ({ calendarId: calendar.id, calendarName: calendar.name, date, status, duplicate })
     try {
-      results.push({ calendarId: calendar.id, calendarName: calendar.name, ...(await runDigestFor(calendar, date, users, isOffDay, holidayByDate)) })
+      let payload = frozen.get(destination)
+      if (!payload) {
+        const prepared: DigestCalendar[] = []
+        for (const calendar of members) {
+          const old = previous.get(calendar.id)
+          if (old && (old.status === 'sent' || old.status === 'skipped')) {
+            groupResults.set(calendar.id, result(calendar, asString(old.status), true))
+            continue
+          }
+          // Old workers did not persist retry keys. Do not replay an uncertain old delivery.
+          if (old && (old.status === 'sending' || old.status === 'failed')) throw new Error('พบการส่งเดิมที่ยังไม่ยืนยันผล ต้องตรวจสอบก่อนส่งซ้ำ')
+          const days = await loadDigestDays(calendar, date, users, isOffDay, holidayByDate)
+          if (!shouldSendDigest(days)) {
+            const skipped = await admin.from('bm_calendar_digest_runs').upsert({ calendar_id: calendar.id, digest_date: date, status: 'skipped', finished_at: new Date().toISOString() }, { onConflict: 'calendar_id,digest_date', ignoreDuplicates: true })
+            fail(skipped.error)
+            groupResults.set(calendar.id, result(calendar, 'skipped', false))
+            continue
+          }
+          const calendarParam = calendar.isDefault ? '' : `cal=${calendar.id}&`
+          prepared.push({ calendarId: calendar.id, calendarName: calendar.name, days,
+            calendarUrl: origin ? `${origin}/calendar?${calendarParam}view=week&date=${addDays(date, 1)}` : undefined })
+        }
+        if (prepared.length) {
+          const digest = buildGroupDigest(date, prepared)
+          const withSender = (message: Record<string, unknown>) => ({ ...message, sender })
+          const fallbackMessages = digest.textMessages.map(withSender)
+          payload = {
+            calendars: prepared.map((c) => ({ id: c.calendarId, name: c.calendarName, message: buildDigestMessage(date, c.days, c.calendarName) })),
+            messages: digest.useText ? fallbackMessages : [withSender(digest.flex)], fallbackMessages,
+          }
+        }
+      }
+      if (payload) {
+        const sent = await deliverDigest(outbox, date, destination, payload, (messages, retryKey) => pushLine(messages, retryKey, destination))
+        for (const calendar of sent.calendars) groupResults.set(calendar.id, { calendarId: calendar.id, calendarName: calendar.name, date, status: sent.status, duplicate: sent.duplicate })
+        // Once frozen, a day's batch is not expanded by later event/calendar edits.
+        for (const calendar of members) if (!groupResults.has(calendar.id)) {
+          const old = previous.get(calendar.id)
+          groupResults.set(calendar.id, result(calendar, old ? asString(old.status) : 'skipped', true))
+        }
+        if (!sent.duplicate && sent.status === 'sent') await writeSystemAudit('calendar.digest_sent', 'calendar-digest', undefined, { date, calendarIds: sent.calendars.map((c) => c.id), merged: true })
+      }
     } catch (error) {
-      results.push({ calendarId: calendar.id, calendarName: calendar.name, date, status: 'failed', duplicate: false, error: error instanceof Error ? error.message : 'send failed' })
+      const reason = error instanceof Error ? error.message : 'send failed'
+      for (const calendar of members) if (!groupResults.has(calendar.id)) groupResults.set(calendar.id, { ...result(calendar, 'failed', false), error: reason })
     }
+    results.push(...groupResults.values())
   }
-  const failed = results.filter((result) => result.status === 'failed')
-  if (failed.length) throw new HttpError(502, `ส่งแจ้งล่วงหน้าไม่สำเร็จ: ${failed.map((result) => `${result.calendarName} (${result.error})`).join(', ')}`)
+  const failed = results.filter((r) => r.status === 'failed')
+  if (failed.length) throw new HttpError(502, `ส่งแจ้งล่วงหน้าไม่สำเร็จ: ${failed.map((r) => `${r.calendarName} (${r.error})`).join(', ')}`)
   return { date, results }
 }
 
-async function runDigestFor(calendar: CalendarBook, date: string, users: LoadedUsers, isOffDay: (day: string) => boolean, holidayByDate: Map<string, string>) {
-  const admin = getAdminClient()
+async function loadDigestDays(calendar: CalendarBook, date: string, users: LoadedUsers, isOffDay: (day: string) => boolean, holidayByDate: Map<string, string>) {
   const types = await loadTypes(calendar.id, false, false)
   const targets = [addDays(date, 1)]
   const events = await loadEvents(targets[0], targets[targets.length - 1], users, { calendarId: calendar.id })
@@ -998,41 +1042,5 @@ async function runDigestFor(calendar: CalendarBook, date: string, users: LoadedU
       }),
   }))
 
-  const ledger = () => admin.from('bm_calendar_digest_runs')
-  const { data: existing, error } = await ledger().select('*').eq('calendar_id', calendar.id).eq('digest_date', date).maybeSingle()
-  fail(error)
-  const run = existing as RecordRow | null
-  if (run && (run.status === 'sent' || run.status === 'skipped')) return { date, status: asString(run.status), duplicate: true }
-  if (run?.status === 'sending' && Date.now() - new Date(asString(run.started_at)).getTime() < 10 * 60_000) {
-    return { date, status: 'sending', duplicate: true }
-  }
-
-  if (!shouldSendDigest(days)) {
-    await ledger().upsert({ calendar_id: calendar.id, digest_date: date, status: 'skipped', finished_at: new Date().toISOString() })
-    return { date, status: 'skipped', duplicate: false }
-  }
-
-  const message = buildDigestMessage(date, days, calendar.isDefault ? undefined : calendar.name)
-  const attempts = Number(run?.attempts ?? 0) + 1
-  const claim = run
-    ? ledger()
-        .update({ status: 'sending', message, attempts, started_at: new Date().toISOString(), error: null })
-        .eq('calendar_id', calendar.id)
-        .eq('digest_date', date)
-        .eq('status', asString(run.status))
-    : ledger().insert({ calendar_id: calendar.id, digest_date: date, status: 'sending', message, attempts })
-  const { error: claimError } = await claim
-  if (claimError) return { date, status: 'sending', duplicate: true }
-
-  try {
-    await pushDigest(calendar, date, days, message)
-  } catch (sendError) {
-    const reason = sendError instanceof Error ? sendError.message : 'send failed'
-    await ledger().update({ status: 'failed', error: reason, finished_at: new Date().toISOString() }).eq('calendar_id', calendar.id).eq('digest_date', date)
-    await writeSystemAudit('calendar.digest_failed', 'calendar-digest', undefined, { date, calendarId: calendar.id, reason })
-    throw new Error(reason)
-  }
-  await ledger().update({ status: 'sent', finished_at: new Date().toISOString() }).eq('calendar_id', calendar.id).eq('digest_date', date)
-  await writeSystemAudit('calendar.digest_sent', 'calendar-digest', undefined, { date, calendarId: calendar.id, days: days.map((day) => day.date) })
-  return { date, status: 'sent', duplicate: false }
+  return days
 }

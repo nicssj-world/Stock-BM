@@ -344,6 +344,53 @@ export function buildDigestMessage(today: string, days: DigestDay[], calendarNam
 const INK = '#173d50'
 const MUTED = '#6a838c'
 
+/** Shared LINE row layout, preserving colors and titled-person wrapping. */
+export function digestRows(rows: DigestSection['rows']) {
+  return rows.map((row) => {
+    // Short name lists fit on the type's line; titled entries get one full-width line per person.
+    if (!row.persons.some((person) => person.title)) {
+      return {
+        type: 'box',
+        layout: 'baseline',
+        spacing: 'sm',
+        margin: 'sm',
+        contents: [
+          { type: 'text', text: row.emoji, size: 'sm', flex: 0 },
+          { type: 'text', text: row.typeName, size: 'sm', weight: 'bold', color: row.color, flex: row.people ? 0 : 1, wrap: !row.people },
+          // LINE rejects an empty text, so a type with nobody and no title shows only its name.
+          ...(row.people ? [{ type: 'text', text: row.people, size: 'sm', color: INK, wrap: true, flex: 1 }] : []),
+        ],
+      }
+    }
+    return {
+      type: 'box',
+      layout: 'vertical',
+      margin: 'sm',
+      spacing: 'sm',
+      contents: [
+        {
+          type: 'box',
+          layout: 'baseline',
+          spacing: 'sm',
+          contents: [
+            { type: 'text', text: row.emoji, size: 'sm', flex: 0 },
+            { type: 'text', text: row.typeName, size: 'sm', weight: 'bold', color: row.color, wrap: true, flex: 1 },
+          ],
+        },
+        ...row.persons.map((person) => ({
+          type: 'box',
+          layout: 'vertical',
+          paddingStart: '24px',
+          contents: [
+            { type: 'text', text: `• ${person.name}`, size: 'sm', color: INK, wrap: true },
+            ...(person.title ? [{ type: 'text', text: person.title, size: 'xs', color: MUTED, wrap: true, margin: 'xs' }] : []),
+          ],
+        })),
+      ],
+    }
+  })
+}
+
 /** Flex bubble in the app's colors. `calendarUrl` adds an "open calendar" button when known. */
 export function buildDigestFlex(today: string, days: DigestDay[], calendarUrl?: string, calendarName?: string) {
   const sections = digestSections(today, days)
@@ -361,49 +408,7 @@ export function buildDigestFlex(today: string, days: DigestDay[], calendarUrl?: 
       spacing: 'sm',
       contents: [
         ...heading,
-        ...section.rows.map((row) => {
-          // Short name lists fit on the type's line; titled entries get one full-width line per person.
-          if (!row.persons.some((person) => person.title)) {
-            return {
-              type: 'box',
-              layout: 'baseline',
-              spacing: 'sm',
-              margin: 'sm',
-              contents: [
-                { type: 'text', text: row.emoji, size: 'sm', flex: 0 },
-                { type: 'text', text: row.typeName, size: 'sm', weight: 'bold', color: row.color, flex: row.people ? 0 : 1, wrap: !row.people },
-                // LINE rejects an empty text, so a type with nobody and no title shows only its name.
-                ...(row.people ? [{ type: 'text', text: row.people, size: 'sm', color: INK, wrap: true, flex: 1 }] : []),
-              ],
-            }
-          }
-          return {
-            type: 'box',
-            layout: 'vertical',
-            margin: 'sm',
-            spacing: 'sm',
-            contents: [
-              {
-                type: 'box',
-                layout: 'baseline',
-                spacing: 'sm',
-                contents: [
-                  { type: 'text', text: row.emoji, size: 'sm', flex: 0 },
-                  { type: 'text', text: row.typeName, size: 'sm', weight: 'bold', color: row.color, wrap: true, flex: 1 },
-                ],
-              },
-              ...row.persons.map((person) => ({
-                type: 'box',
-                layout: 'vertical',
-                paddingStart: '24px',
-                contents: [
-                  { type: 'text', text: `• ${person.name}`, size: 'sm', color: INK, wrap: true },
-                  ...(person.title ? [{ type: 'text', text: person.title, size: 'xs', color: MUTED, wrap: true, margin: 'xs' }] : []),
-                ],
-              })),
-            ],
-          }
-        }),
+        ...digestRows(section.rows),
       ],
     })
   })
